@@ -281,6 +281,22 @@ class PurchaseBillController extends BaseUiController {
 				'pobill'=>$pobill
 		]);
 	}
+	/**
+	 * One GRN photo, for the <img> tags on the view page. New with the port:
+	 * the photos come from POST /v2/api/item/grnImage. Served from here and
+	 * not by a direct link so that only a signed-in user sees a vendor's bill.
+	 */
+	public function actionImage($id)
+	{
+		$image = ctype_digit((string)$id) ? \app\models\PurchaseBillImage::findOne($id) : null;
+		if ($image === null || !is_file($image->getPath())) {
+			throw new NotFoundHttpException('The requested page does not exist.');
+		}
+		return Yii::$app->response->sendFile($image->getPath(), $image->file_name, [
+			'mimeType' => $image->getMimeType(),
+			'inline' => true,
+		]);
+	}
 	 public function actionPrintBarcode() {
 		$model = new PurchaseBill;
 		if(isset($_POST['PurchaseBill']['print_id']) && isset($_POST['PurchaseBill']['qty'])) {

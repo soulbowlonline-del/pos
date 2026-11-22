@@ -387,6 +387,96 @@ class ItemController extends Controller
 
         return $out;
     }
+
+    /**
+     * POST /v2/api/item/grnImage   (multipart/form-data)
+     *
+     * Attaches one or more photos to a GRN. New with the port; Yii 1 has no
+     * such action. The photos appear on /v2/purchaseBill/view.
+     *
+     *   header  userlogin         the caller's user id, as getGRN reads it
+     *   field   purchase_bill_id  the GRN's id (`id` is accepted too)
+     *   file    image             a JPG, PNG or WEBP; send image[] for several
+     *
+     * Answers status OK with the photos just saved under `images` and the
+     * GRN's running count under `total`. Nothing is kept unless every file in
+     * the request is an acceptable image, so a retry never half-repeats.
+     *
+     * The caller has to be a real user: unlike the read actions around it,
+     * this one writes files to the server.
+     */
+    public function actionGrnImage()
+    {
+        $out = $this->envelope('grnImage');
+        $request = Yii::$app->request;
+
+        if (!$request->isPost) {
+            $out['message'] = 'Send the image as a multipart POST';
+            return $out;
+        }
+
+        $loginId = $this->headerUserId();
+        $user = ($loginId !== null && ctype_digit((string)$loginId)) ? User::findOne($loginId) : null;
+        if (!$user) {
+            $out['message'] = 'userlogin header is missing or not a known user';
+            return $out;
+        }
+
+        $billId = $request->post('purchase_bill_id', $request->post('id', $request->get('id')));
+        if ($billId === null || !ctype_digit((string)$billId)) {
+            $out['message'] = 'purchase_bill_id is required';
+            return $out;
+        }
+        $bill = PurchaseBill::findOne($billId);
+        if (!$bill) {
+            $out['message'] = 'GRN not found';
+            return $out;
+        }
+
+        $files = \yii\web\UploadedFile::getInstancesByName('image');
+        if (!$files) {
+            // A body larger than post_max_size arrives with no fields at all,
+            // so this is also what an oversized upload looks like.
+            $out['message'] = 'No image received (field name: image)';
+            return $out;
+        }
+        if (count($files) > 10) {
+            $out['message'] = 'At most 10 images in one request';
+            return $out;
+        }
+        foreach ($files as $file) {
+            $problem = \app\models\PurchaseBillImage::problem($file);
+            if ($problem !== null) {
+                $out['message'] = $problem;
+                return $out;
+            }
+        }
+
+        $saved = [];
+        try {
+            foreach ($files as $file) {
+                $image = \app\models\PurchaseBillImage::store($file, $bill->id, $user->id);
+                if ($image === null) {
+                    $out['message'] = 'Image could not be saved on the server';
+                    return $out;
+                }
+                $saved[] = $image->toApiArray();
+            }
+        } catch (\yii\db\Exception | \yii\base\InvalidConfigException $e) {
+            // InvalidConfigException is what a missing table raises: the SQL
+            // in db_changes/2026-11-22-purchase-bill-image.sql has not run.
+            Yii::error('grnImage: ' . $e->getMessage(), __METHOD__);
+            $out['message'] = 'Image could not be saved on the server';
+            return $out;
+        }
+
+        $out['status'] = 'OK';
+        $out['images'] = $saved;
+        $out['total'] = count(\app\models\PurchaseBillImage::forBill($bill->id));
+
+        return $out;
+    }
+
     /**
      * POST /v2/api/item/bill-update
      *

@@ -128,6 +128,27 @@ $this->params['breadcrumbs'] = [
 			],
 	],
 ]); ?>
+<?php
+// Photos of this GRN, uploaded by the receiving app (POST /v2/api/item/grnImage).
+// Not in Yii 1. Drawn only when there is one, so a GRN without photos is the
+// same page it was.
+$grnImages = \app\models\PurchaseBillImage::forBill($model->id);
+if ($grnImages) { ?>
+<br>
+<h1 class="pull-left">GRN Images</h1>
+<div class="clearfix"></div>
+<div class="grn-images">
+<?php foreach ($grnImages as $grnImage) { ?>
+	<a href="<?php echo Html::encode($grnImage->getUrl()); ?>" target="_blank"
+		title="<?php echo Html::encode('Uploaded ' . $grnImage->create_time); ?>"
+		style="display:inline-block;margin:0 10px 10px 0;">
+		<img src="<?php echo Html::encode($grnImage->getUrl()); ?>" alt="GRN image"
+			loading="lazy"
+			style="height:220px;max-width:100%;border:1px solid #ddd;border-radius:4px;padding:3px;background:#fff;">
+	</a>
+<?php } ?>
+</div>
+<?php } ?>
 <br>
 <h1 class="pull-left">Bills</h1>
 <div class="clearfix"></div>
