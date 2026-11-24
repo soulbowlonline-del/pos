@@ -237,7 +237,9 @@ class MrsDetail extends BaseMrsDetail
 		$list = [];
 		$criteria = new CDbCriteria();
 		$criteria->addCondition('status ='.Mrs::STATUS_PENDING);
-		$criteria->addCondition('Date(create_time) >= DATE_SUB(CURDATE(), INTERVAL 50 DAY)');
+		// Created in the last 50 days, or topped up in them: createMrs()
+		// re-stamps mrs_date each time it adds an item to a pending MRS.
+		$criteria->addCondition('(Date(create_time) >= DATE_SUB(CURDATE(), INTERVAL 50 DAY) OR mrs_date >= DATE_SUB(CURDATE(), INTERVAL 50 DAY))');
 		$mrss = Mrs::model()->findAll($criteria);
 		if($mrss){
 			foreach($mrss as $mrs){

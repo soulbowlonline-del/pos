@@ -760,7 +760,11 @@ class MrsDetail extends ActiveRecord
             $query = Mrs::find();
             $query->orderBy(['id' => SORT_DESC]);
             $query->andWhere('status ='.Mrs::STATUS_PENDING);
-            $query->andWhere('Date(create_time) >= DATE_SUB(CURDATE(), INTERVAL 50 DAY)');
+            // Created in the last 50 days, or topped up in them: createMrs()
+            // re-stamps mrs_date each time it adds an item to a pending MRS, and
+            // a vendor whose only pending MRS was older than 50 days was left
+            // out of the list although items were still being added to it.
+            $query->andWhere('(Date(create_time) >= DATE_SUB(CURDATE(), INTERVAL 50 DAY) OR mrs_date >= DATE_SUB(CURDATE(), INTERVAL 50 DAY))');
             $mrss = $query->all();
             if($mrss){
                 foreach($mrss as $mrs){
