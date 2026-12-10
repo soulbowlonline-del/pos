@@ -391,12 +391,13 @@ class ItemController extends Controller
     /**
      * POST /v2/api/item/grnImage   (multipart/form-data)
      *
-     * Attaches one or more photos to a GRN. New with the port; Yii 1 has no
+     * Attaches one or more photos, or PDFs of the bill, to a GRN. New with the port; Yii 1 has no
      * such action. The photos appear on /v2/purchaseBill/view.
      *
      *   header  userlogin         the caller's user id, as getGRN reads it
      *   field   purchase_bill_id  the GRN's id (`id` is accepted too)
-     *   file    image             a JPG, PNG or WEBP; send image[] for several
+     *   file    image             a JPG, PNG or WEBP (15 MB at most) or a PDF
+     *                             (10 MB at most); send image[] for several
      *
      * Answers status OK with the photos just saved under `images` and the
      * GRN's running count under `total`. Nothing is kept unless every file in

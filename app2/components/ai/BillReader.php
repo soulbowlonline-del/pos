@@ -104,10 +104,28 @@ TXT;
      */
     public static function read($mime, $bytes, $fileName, $vendorId = null)
     {
-        $source = ['type' => 'base64', 'mediaType' => $mime, 'data' => base64_encode($bytes)];
-        $block = $mime === 'application/pdf'
-            ? ['type' => 'document', 'source' => $source]
-            : ['type' => 'image', 'source' => $source];
+        return self::readFiles([[$mime, $bytes]], $fileName, $vendorId);
+    }
+
+    /**
+     * read(), for a bill that is in several files: the photos of its pages
+     * taken on the receiving app (GrnPhotos). They go to Claude in one
+     * message, in the order given, and come back as one bill.
+     *
+     * @param array $files [[mime, bytes], ...], each checked as validateUpload() checks one
+     */
+    public static function readFiles(array $files, $fileName, $vendorId = null)
+    {
+        $blocks = [];
+        foreach ($files as list($mime, $bytes)) {
+            $source = ['type' => 'base64', 'mediaType' => $mime, 'data' => base64_encode($bytes)];
+            $blocks[] = $mime === 'application/pdf'
+                ? ['type' => 'document', 'source' => $source]
+                : ['type' => 'image', 'source' => $source];
+        }
+        if (!$blocks) {
+            throw new AiException('Choose a photo or PDF of the bill to read.');
+        }
 
         // What is particular about this vendor's bills, if the owner has said (config/ai-bill-names.php).
         $about = $vendorId ? trim((string) GrnBillFill::vendorNames($vendorId)['reading']) : '';
@@ -117,7 +135,7 @@ TXT;
         $problem = null;
         try {
             // With a second model standing by, it is the retry; no transport retry first.
-            $bill = self::extract($block, $fileName, $primary, $fallback ? 0 : 1, 'bill', $about);
+            $bill = self::extract($blocks, $fileName, $primary, $fallback ? 0 : 1, 'bill', $about);
             $problem = self::readingProblem($bill);
         } catch (AiException $e) {
             if ($e->isBlocked() || !$fallback) {
@@ -131,7 +149,7 @@ TXT;
         if ($problem !== null && $fallback) {
             $retry = ['first' => $primary, 'why' => $problem, 'second' => $fallback, 'failed' => null];
             try {
-                $second = self::extract($block, $fileName, $fallback, 1, 'bill-retry', $about);
+                $second = self::extract($blocks, $fileName, $fallback, 1, 'bill-retry', $about);
                 // The second reading is shown unless it came back no better
                 // than a first reading that at least has lines.
                 if ($bill === null || self::readingProblem($second) === null || count($second['lines']) >= count($bill['lines'])) {
@@ -156,14 +174,19 @@ TXT;
     }
 
     /** One reading of the bill by one model, parsed; AiException if it cannot be used at all. */
-    private static function extract(array $block, $fileName, $model, $retries, $feature, $about = '')
+    private static function extract(array $blocks, $fileName, $model, $retries, $feature, $about = '')
     {
         $prompt = self::PROMPT . ($about !== '' ? "\nAbout this vendor's bills: " . $about . "\n" : '');
+        if (count($blocks) > 1) {
+            $prompt = 'The ' . count($blocks) . " files above are photos or pages of one and the same bill, in order. Read them together as one bill: "
+                . "give every item line once, even where two photos overlap and show the same line, and take the bill number, date and totals from whichever of them shows them. "
+                . "Leave out a photo that is not part of the bill (the goods themselves, a delivery challan, a weighing slip) and say so in notes.\n\n" . $prompt;
+        }
         $message = AiClient::create([
             'model' => $model,
             'maxTokens' => 16000,
             'outputConfig' => ['effort' => 'medium', 'format' => ['type' => 'json_schema', 'schema' => self::schema()]],
-            'messages' => [['role' => 'user', 'content' => [$block, ['type' => 'text', 'text' => $prompt]]]],
+            'messages' => [['role' => 'user', 'content' => array_merge($blocks, [['type' => 'text', 'text' => $prompt]])]],
         ], $feature, 'bill: ' . $fileName, 110, $retries);
 
         if ($message->stopReason === 'refusal') {

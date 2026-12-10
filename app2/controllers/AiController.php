@@ -8,6 +8,7 @@ use app\components\ai\AiMarkdown;
 use app\components\ai\AskDaspos;
 use app\components\ai\BillReader;
 use app\components\ai\GrnBillFill;
+use app\components\ai\GrnPhotos;
 use app\components\ai\Insights;
 use app\components\ai\InsightSummary;
 use Yii;
@@ -43,7 +44,7 @@ class AiController extends BaseUiController
             'verbs' => [
                 'class' => \yii\filters\VerbFilter::class,
                 'actions' => ['summary' => ['POST'], 'bill-csv' => ['GET'], 'check' => ['GET'],
-                              'bill-grn' => ['POST'], 'bill-grn-last' => ['GET']],
+                              'bill-grn' => ['POST'], 'bill-grn-last' => ['GET'], 'bill-grn-photos' => ['POST']],
             ],
         ];
     }
@@ -178,6 +179,33 @@ class AiController extends BaseUiController
             $name = basename((string) ($_FILES['bill']['name'] ?? 'bill'));
             $this->releaseSession();
             $result = BillReader::read($mime, $bytes, $name, (int) $grn['vendor_id']);
+            $result['file'] = $name;
+            Yii::$app->session->open();
+            Yii::$app->session['ai_bill_last'] = $result;
+            Yii::$app->session['ai_bill_grn'] = ['poid' => $poid, 'time' => time(), 'result' => $result];
+            return ['ok' => true] + GrnBillFill::plan($result, $grn, GrnBillFill::rows($poid));
+        } catch (AiException $e) {
+            return ['ok' => false, 'error' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * actionBillGrn() for a bill that is already on the server: the photos
+     * the receiving app sent for this GRN (api item/grnImage). "Parse image"
+     * on the GRN screen posts the ids of the photos left ticked; they are
+     * read together as one bill. Saves nothing, like actionBillGrn().
+     */
+    public function actionBillGrnPhotos()
+    {
+        Yii::$app->response->format = Response::FORMAT_JSON;
+        $poid = (int) Yii::$app->request->post('poid', 0);
+        try {
+            $grn = GrnBillFill::grn($poid);
+            $files = GrnPhotos::files($poid, (array) Yii::$app->request->post('ids', []));
+            $word = array_filter($files, function ($f) { return $f[0] === 'application/pdf'; }) ? 'file' : 'photo';
+            $name = count($files) . ' ' . $word . (count($files) === 1 ? '' : 's') . ' from the app';
+            $this->releaseSession();
+            $result = BillReader::readFiles($files, $name, (int) $grn['vendor_id']);
             $result['file'] = $name;
             Yii::$app->session->open();
             Yii::$app->session['ai_bill_last'] = $result;

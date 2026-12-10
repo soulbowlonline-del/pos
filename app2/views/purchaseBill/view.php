@@ -141,10 +141,17 @@ if ($grnImages) { ?>
 <?php foreach ($grnImages as $grnImage) { ?>
 	<a href="<?php echo Html::encode($grnImage->getUrl()); ?>" target="_blank"
 		title="<?php echo Html::encode('Uploaded ' . $grnImage->create_time); ?>"
-		style="display:inline-block;margin:0 10px 10px 0;">
+		style="display:inline-block;margin:0 10px 10px 0;vertical-align:top;">
+<?php if ($grnImage->getIsPdf()) { ?>
+		<span style="display:inline-block;height:220px;width:165px;border:1px solid #ddd;border-radius:4px;padding:3px;background:#fff;text-align:center;">
+			<i class="fa fa-file-pdf-o" style="font-size:64px;color:#c9302c;margin-top:60px;display:block;"></i>
+			<span style="display:block;margin-top:12px;">PDF</span>
+		</span>
+<?php } else { ?>
 		<img src="<?php echo Html::encode($grnImage->getUrl()); ?>" alt="GRN image"
 			loading="lazy"
 			style="height:220px;max-width:100%;border:1px solid #ddd;border-radius:4px;padding:3px;background:#fff;">
+<?php } ?>
 	</a>
 <?php } ?>
 </div>

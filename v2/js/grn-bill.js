@@ -2,7 +2,9 @@
  * "Read a vendor bill" on the GRN screen (purchaseBillDetail/index).
  *
  * Draws a button under Merge. A photo or PDF of the vendor's bill is sent to
- * /v2/ai/bill-grn, which reads it with Claude and answers with which bill
+ * /v2/ai/bill-grn - or, with "Parse image", the photos the receiving app
+ * already sent for this GRN are named to /v2/ai/bill-grn-photos - which
+ * reads it with Claude and answers with which bill
  * line belongs to which line of the grid (GrnBillFill.php). This script then
  * does what a storekeeper does with the paper bill: it types the received
  * qty, MRP, rate and discount % - in the GRN's units, pieces at a rate before
@@ -77,9 +79,70 @@
 		$again.html('<i class="fa fa-repeat"></i> Fill again from ' + esc(cfg.last.file) + ' (read at ' + esc(cfg.last.time) + ', no new reading)').show();
 	}
 
+	// The photos the receiving app sent for this GRN (api item/grnImage): a
+	// tick box each, all ticked, and "Parse image", which reads the ticked
+	// ones together as one bill - no upload from this computer. A photo that
+	// is not a page of the bill (the goods, a challan) is unticked first.
+	var photos = cfg.photos || [];
+	var $photos = $();
+	var $parse = $();
+	function ticked() {
+		return $photos.find('input.ai-grn-photo-tick:checked').map(function () { return this.value; }).get();
+	}
+	function parseState() {
+		var n = ticked().length;
+		$parse.prop('disabled', !!cfg.reason || n === 0)
+			.html('<i class="fa fa-magic"></i> Parse image' + (photos.length > 1 ? ' (' + n + ' of ' + photos.length + ')' : ''));
+	}
+	if (photos.length && cfg.poid) {
+		// The app may send a PDF of the bill in place of photos.
+		var word = $.grep(photos, function (p) { return p.pdf; }).length ? 'file' : 'photo';
+		$photos = $('<div class="ai-grn-photos">'
+			+ '<div class="ai-grn-photos-head"><b>' + photos.length + ' ' + word + (photos.length === 1 ? '' : 's') + ' from the app</b> '
+			+ '<button type="button" class="btn btn-info ai-grn-parse"></button> '
+			+ '<span class="ai-grn-hint">' + (photos.length === 1 ? 'The grid below is filled from the ' + word + '.'
+				: 'The ticked ' + word + 's are read together as one bill. Untick any that is not a page of the bill.')
+			+ ' Nothing is saved until you press Update.</span></div>'
+			+ '<div class="ai-grn-thumbs">' + $.map(photos, function (p, i) {
+				return '<label class="ai-grn-photo" title="' + esc(p.name) + '">'
+					+ '<div><input type="checkbox" class="ai-grn-photo-tick" value="' + p.id + '" checked> ' + (i + 1) + '</div>'
+					+ '<a href="' + esc(p.url) + '" target="_blank" rel="noopener" title="Open the ' + (p.pdf ? 'PDF' : 'photo') + '">'
+					+ (p.pdf ? '<span class="ai-grn-pdf"><i class="fa fa-file-pdf-o"></i> PDF</span>' : '<img src="' + esc(p.url) + '" alt="Photo ' + (i + 1) + '" loading="lazy">') + '</a>'
+					+ '<span>' + esc(p.time) + '</span></label>';
+			}).join('') + '</div></div>');
+		$panel.append($photos);
+		$parse = $photos.find('.ai-grn-parse');
+		parseState();
+		$photos.on('change', 'input.ai-grn-photo-tick', function () {
+			$(this).closest('.ai-grn-photo').toggleClass('ai-grn-photo-off', !this.checked);
+			parseState();
+		});
+		$parse.on('click', function () {
+			var ids = ticked();
+			if (!ids.length) {
+				return;
+			}
+			if (cfg.maxPhotos && ids.length > cfg.maxPhotos) {
+				window.alert('At most ' + cfg.maxPhotos + ' photos can be read as one bill. Untick the ones that are not pages of the bill.');
+				return;
+			}
+			var body = {poid: cfg.poid, ids: ids};
+			body[cfg.csrfParam] = cfg.csrfToken;
+			busy(true);
+			$result.hide();
+			$.ajax({url: cfg.photosUrl, type: 'POST', data: body, dataType: 'json', timeout: 280000}).done(done).fail(failed);
+		});
+	}
+
 	function busy(on) {
 		$read.prop('disabled', on);
 		$again.prop('disabled', on);
+		if (on) {
+			$parse.prop('disabled', true);
+		} else {
+			parseState();
+		}
+		$photos.find('input.ai-grn-photo-tick').prop('disabled', on);
 		$wait.toggle(on);
 		if (on) {
 			$hint.hide();

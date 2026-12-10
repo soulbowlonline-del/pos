@@ -91,7 +91,12 @@ class AiClient
             $message = $client->beta->messages->create(...$params);
         } catch (AuthenticationException | PermissionDeniedException $e) {
             self::fail($feature, $summary, $e, 'error', 0.0, $model);
-            throw new AiException('The Anthropic API key was refused. Check ANTHROPIC_API_KEY in .env.', AiException::BLOCKED);
+            // 401 and 403 are different faults and were told apart only in
+            // the log: a key Anthropic does not know (mistyped, revoked,
+            // deleted), or a good key that may not use this model.
+            throw new AiException($e instanceof PermissionDeniedException
+                ? 'The Anthropic API key is valid but was not allowed to use ' . $model . ' (403). Check the key\'s workspace and model access in the Anthropic Console, or set POS_AI_MODEL in .env.'
+                : 'The Anthropic API key was refused (401): it is mistyped, revoked or deleted. Check ANTHROPIC_API_KEY in .env.', AiException::BLOCKED);
         } catch (RateLimitException $e) {
             self::fail($feature, $summary, $e, 'error', 0.0, $model);
             throw new AiException('Claude is receiving too many requests right now. Try again in a minute.');

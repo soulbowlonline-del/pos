@@ -90,3 +90,16 @@ tr.ai-grn-flash > td { background: #fff8d6 !important; transition: background 0.
 .ai-grn-section .ai-grn-basis { white-space: normal; max-width: 260px; }
 tr.ai-grn-absent > td { background: #fdecec !important; }
 tr.ai-grn-absent > td:first-child { box-shadow: inset 4px 0 0 #d9534f; }
+
+/* The photos from the receiving app, with "Parse image" (v2/js/grn-bill.js) */
+.ai-grn-photos { margin-top: 10px; }
+.ai-grn-thumbs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.ai-grn-photo { display: flex; flex-direction: column; gap: 3px; width: 112px; padding: 5px; margin: 0; border: 1px solid #7db7f0; border-radius: 6px; background: #f4f9ff; font-weight: 600; font-size: 12px; cursor: pointer; }
+.ai-grn-photo > div { display: flex; align-items: center; gap: 5px; }
+.ai-grn-photo input[type=checkbox] { display: inline-block; position: static; float: none; margin: 0; }
+.ai-grn-photo img { display: block; width: 100px; height: 100px; object-fit: cover; border-radius: 4px; background: #eef2f7; }
+.ai-grn-photo span { font-weight: 400; color: #6b7280; }
+.ai-grn-photo .ai-grn-pdf { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; width: 100px; height: 100px; border-radius: 4px; background: #eef2f7; color: #c9302c; font-weight: 600; }
+.ai-grn-photo .ai-grn-pdf i { font-size: 34px; }
+.ai-grn-photo.ai-grn-photo-off { border-color: #d5dae1; background: #fff; }
+.ai-grn-photo.ai-grn-photo-off img { opacity: 0.4; }

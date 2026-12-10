@@ -685,6 +685,29 @@ the only record of a decision. Condensed, in sequence:
   bill reader still writes nothing. Lines not on the bill still go to the top
   in red with 0 quantity, on the page only - that was asked for and stays.
 
+10 Dec 2026:
+
+- *"They will upload the images from the app and when they come on web, they
+  will just click on parse image ... the web shows the photos with tick boxes
+  before parsing, and by default all will be checked"* → *"also allow pdf
+  upload in grnImage API"* - **Parse image** on `/v2/purchaseBillDetail/index`:
+  the files the receiving app sent for the GRN (`api item/grnImage`, now JPG,
+  PNG, WEBP or a PDF up to 10 MB) are listed with a tick box each, all ticked,
+  and the ticked ones are read together as one bill and fill the grid as an
+  uploaded bill does (`GrnPhotos`, `BillReader::readFiles()`,
+  `/v2/ai/bill-grn-photos`). Port only; nothing new is saved. Tested on a
+  local copy with real readings, on the screen too - see
+  `docs/ai-features.md`, which also says what was not: no bill was checked
+  against its own GRN. **Not deployed.** The Android app still has to offer
+  PDFs in its picker.
+- Found while testing, not fixed (asked, answered "not now"): a bill with a
+  credit taken off its total (SRAKSHI ENTERPRISES, market return 833.33) has
+  lines that do not add up to the amount payable, so it is read a second time
+  by Opus, flagged, and GRN lines missing from the bill are not set to 0.
+- The test server's `ANTHROPIC_API_KEY` was refused on 10 Dec (the screen now
+  says whether that is a 401 or a 403). `.env` is read on every request, so a
+  new key needs no restart.
+
 Two standing instructions from the owner: pushes go to
 `phase2/php83-yii1132`, and `main` only when the owner says so (see
 *Conventions*); and no real secret is ever committed — `.env` is gitignored

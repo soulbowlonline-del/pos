@@ -19,6 +19,10 @@ $last = Yii::$app->session['ai_bill_grn'];
 $settings = [
 	'poid' => (int) $poid,
 	'readUrl' => Url::to(['/ai/bill-grn']),
+	'photosUrl' => Url::to(['/ai/bill-grn-photos']),
+	// The photos the receiving app sent for this GRN (api item/grnImage): "Parse image" reads the ticked ones.
+	'photos' => \app\components\ai\GrnPhotos::listFor($poid),
+	'maxPhotos' => \app\components\ai\GrnPhotos::MAX,
 	'lastUrl' => Url::to(['/ai/bill-grn-last', 'poid' => (int) $poid]),
 	'csvUrl' => Url::to(['/ai/bill-csv']),
 	'csrfParam' => $request->csrfParam,
@@ -27,7 +31,7 @@ $settings = [
 	'last' => ($last && (int) $poid > 0 && (int) $last['poid'] === (int) $poid)
 		? ['file' => (string) ($last['result']['file'] ?? ''), 'time' => date('H:i', (int) $last['time'])] : null,
 ];
-$this->registerCssFile('/v2/css/ai.css?v=20260930f');
+$this->registerCssFile('/v2/css/ai.css?v=20261210c');
 ?>
 <script>window.DASPOS_GRN_BILL = <?php echo Json::htmlEncode($settings); ?>;</script>
-<script src="/v2/js/grn-bill.js?v=20260930f"></script>
+<script src="/v2/js/grn-bill.js?v=20261210c"></script>

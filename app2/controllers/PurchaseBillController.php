@@ -282,7 +282,7 @@ class PurchaseBillController extends BaseUiController {
 		]);
 	}
 	/**
-	 * One GRN photo, for the <img> tags on the view page. New with the port:
+	 * One GRN photo, or PDF of its bill, for the view page. New with the port:
 	 * the photos come from POST /v2/api/item/grnImage. Served from here and
 	 * not by a direct link so that only a signed-in user sees a vendor's bill.
 	 */
