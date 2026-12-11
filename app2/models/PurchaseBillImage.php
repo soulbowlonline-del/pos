@@ -192,6 +192,38 @@ class PurchaseBillImage extends ActiveRecord
         return $image;
     }
 
+    /**
+     * Why this file may not be removed, or null when it may: the files of
+     * an approved GRN stay with it, as the record of the bill it was
+     * approved against.
+     */
+    public function removeProblem()
+    {
+        $bill = PurchaseBill::findOne($this->purchase_bill_id);
+        if ($bill !== null && (int)$bill->status === 1) {
+            return 'This GRN is approved; its images can no longer be removed';
+        }
+        return null;
+    }
+
+    /**
+     * Removes the row and its file. Call removeProblem() first.
+     *
+     * The row goes first: a file left without a row is only wasted space,
+     * while a row without its file would be listed and could not be opened.
+     */
+    public function remove()
+    {
+        $path = $this->getPath();
+        if ($this->delete() === false) {
+            return false;
+        }
+        if (is_file($path)) {
+            @unlink($path);
+        }
+        return true;
+    }
+
     public function toApiArray()
     {
         return [

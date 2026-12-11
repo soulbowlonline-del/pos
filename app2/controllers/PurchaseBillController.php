@@ -297,6 +297,38 @@ class PurchaseBillController extends BaseUiController {
 			'inline' => true,
 		]);
 	}
+	/**
+	 * Removes one GRN photo or PDF: the X on its thumbnail on the view page
+	 * and in the Parse image list of the GRN screen. New with the port.
+	 *
+	 * Answers JSON. POST from the page's own javascript only - the port does
+	 * not check CSRF tokens (Yii 1 never sent them), and a request a browser
+	 * marks as XMLHttpRequest cannot be made by a form or a link on another
+	 * site. Refused once the GRN is approved.
+	 */
+	public function actionImageDelete()
+	{
+		$request = Yii::$app->request;
+		Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+		if (!$request->isPost || !$request->isAjax) {
+			Yii::$app->response->statusCode = 405;
+			return ['ok' => false, 'error' => 'Not allowed.'];
+		}
+		$id = $request->post('id');
+		$image = ctype_digit((string)$id) ? \app\models\PurchaseBillImage::findOne($id) : null;
+		if ($image === null) {
+			return ['ok' => false, 'error' => 'This image is no longer there. Reload the page.'];
+		}
+		$problem = $image->removeProblem();
+		if ($problem !== null) {
+			return ['ok' => false, 'error' => $problem . '.'];
+		}
+		$billId = (int)$image->purchase_bill_id;
+		if (!$image->remove()) {
+			return ['ok' => false, 'error' => 'The image could not be removed.'];
+		}
+		return ['ok' => true, 'id' => (int)$id, 'total' => count(\app\models\PurchaseBillImage::forBill($billId))];
+	}
 	 public function actionPrintBarcode() {
 		$model = new PurchaseBill;
 		if(isset($_POST['PurchaseBill']['print_id']) && isset($_POST['PurchaseBill']['qty'])) {

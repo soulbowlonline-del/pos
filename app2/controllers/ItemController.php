@@ -479,6 +479,79 @@ class ItemController extends Controller
     }
 
     /**
+     * POST /v2/api/item/grnImageDelete
+     *
+     * Removes one photo or PDF of a GRN that grnImage saved - the one sent
+     * by mistake. New with the port; Yii 1 has no such action.
+     *
+     *   header  userlogin         the caller's user id, as grnImage reads it
+     *   field   image_id          the file's id, as grnImage answered it
+     *                             (`id` is accepted too)
+     *   field   purchase_bill_id  optional: the GRN the caller believes the
+     *                             file belongs to; refused if it does not
+     *
+     * Answers status OK with the id removed under `deleted` and the GRN's
+     * remaining count under `total`. Refused once the GRN is approved.
+     * POST only: a link or a crawler must not be able to remove a bill.
+     */
+    public function actionGrnImageDelete()
+    {
+        $out = $this->envelope('grnImageDelete');
+        $request = Yii::$app->request;
+
+        if (!$request->isPost) {
+            $out['message'] = 'Send the request as a POST';
+            return $out;
+        }
+
+        $loginId = $this->headerUserId();
+        $user = ($loginId !== null && ctype_digit((string)$loginId)) ? User::findOne($loginId) : null;
+        if (!$user) {
+            $out['message'] = 'userlogin header is missing or not a known user';
+            return $out;
+        }
+
+        $imageId = $request->post('image_id', $request->post('id'));
+        if ($imageId === null || !ctype_digit((string)$imageId)) {
+            $out['message'] = 'image_id is required';
+            return $out;
+        }
+
+        try {
+            $image = \app\models\PurchaseBillImage::findOne($imageId);
+            if (!$image) {
+                $out['message'] = 'Image not found';
+                return $out;
+            }
+            $billId = $request->post('purchase_bill_id');
+            if ($billId !== null && $billId !== '' && (string)$billId !== (string)$image->purchase_bill_id) {
+                $out['message'] = 'Image does not belong to this GRN';
+                return $out;
+            }
+            $problem = $image->removeProblem();
+            if ($problem !== null) {
+                $out['message'] = $problem;
+                return $out;
+            }
+            $billId = (int)$image->purchase_bill_id;
+            if (!$image->remove()) {
+                $out['message'] = 'Image could not be removed on the server';
+                return $out;
+            }
+        } catch (\yii\db\Exception | \yii\base\InvalidConfigException $e) {
+            Yii::error('grnImageDelete: ' . $e->getMessage(), __METHOD__);
+            $out['message'] = 'Image could not be removed on the server';
+            return $out;
+        }
+
+        $out['status'] = 'OK';
+        $out['deleted'] = (string)$imageId;
+        $out['total'] = count(\app\models\PurchaseBillImage::forBill($billId));
+
+        return $out;
+    }
+
+    /**
      * POST /v2/api/item/bill-update
      *
      * Sets a purchase bill back to unapproved, so it can be received again.

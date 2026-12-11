@@ -95,6 +95,9 @@ tr.ai-grn-absent > td:first-child { box-shadow: inset 4px 0 0 #d9534f; }
 .ai-grn-photos { margin-top: 10px; }
 .ai-grn-thumbs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .ai-grn-photo { display: flex; flex-direction: column; gap: 3px; width: 112px; padding: 5px; margin: 0; border: 1px solid #7db7f0; border-radius: 6px; background: #f4f9ff; font-weight: 600; font-size: 12px; cursor: pointer; }
+.ai-grn-photo { position: relative; }
+.ai-grn-photo .ai-grn-photo-remove { position: absolute; top: 3px; right: 3px; width: 20px; height: 20px; line-height: 16px; padding: 0; border: 1px solid #c9302c; border-radius: 50%; background: #fff; color: #c9302c; font-weight: 700; cursor: pointer; }
+.ai-grn-photo .ai-grn-photo-remove:hover { background: #c9302c; color: #fff; }
 .ai-grn-photo > div { display: flex; align-items: center; gap: 5px; }
 .ai-grn-photo input[type=checkbox] { display: inline-block; position: static; float: none; margin: 0; }
 .ai-grn-photo img { display: block; width: 100px; height: 100px; object-fit: cover; border-radius: 4px; background: #eef2f7; }

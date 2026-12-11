@@ -133,15 +133,22 @@ $this->params['breadcrumbs'] = [
 // Not in Yii 1. Drawn only when there is one, so a GRN without photos is the
 // same page it was.
 $grnImages = \app\models\PurchaseBillImage::forBill($model->id);
+// The files of an approved GRN stay with it: no X to remove them.
+$grnImagesRemovable = (int)$model->status !== 1;
 if ($grnImages) { ?>
 <br>
 <h1 class="pull-left">GRN Images</h1>
 <div class="clearfix"></div>
 <div class="grn-images">
 <?php foreach ($grnImages as $grnImage) { ?>
+	<span class="grn-image" style="display:inline-block;position:relative;margin:0 10px 10px 0;vertical-align:top;">
+<?php if ($grnImagesRemovable) { ?>
+	<button type="button" class="grn-image-remove" data-id="<?php echo (int)$grnImage->id; ?>" title="Remove this image"
+		style="position:absolute;top:6px;right:6px;z-index:2;width:26px;height:26px;line-height:22px;padding:0;border:1px solid #c9302c;border-radius:50%;background:#fff;color:#c9302c;font-weight:bold;cursor:pointer;">&times;</button>
+<?php } ?>
 	<a href="<?php echo Html::encode($grnImage->getUrl()); ?>" target="_blank"
 		title="<?php echo Html::encode('Uploaded ' . $grnImage->create_time); ?>"
-		style="display:inline-block;margin:0 10px 10px 0;vertical-align:top;">
+		style="display:inline-block;vertical-align:top;">
 <?php if ($grnImage->getIsPdf()) { ?>
 		<span style="display:inline-block;height:220px;width:165px;border:1px solid #ddd;border-radius:4px;padding:3px;background:#fff;text-align:center;">
 			<i class="fa fa-file-pdf-o" style="font-size:64px;color:#c9302c;margin-top:60px;display:block;"></i>
@@ -153,8 +160,35 @@ if ($grnImages) { ?>
 			style="height:220px;max-width:100%;border:1px solid #ddd;border-radius:4px;padding:3px;background:#fff;">
 <?php } ?>
 	</a>
+	</span>
 <?php } ?>
 </div>
+<?php if ($grnImagesRemovable) { ?>
+<script>
+jQuery(function ($) {
+	$('.grn-images').on('click', '.grn-image-remove', function () {
+		var $button = $(this);
+		if (!window.confirm('Remove this image from the GRN? It cannot be brought back.')) {
+			return;
+		}
+		$button.prop('disabled', true);
+		$.ajax({url: '/v2/purchaseBill/imageDelete', type: 'POST', data: {id: $button.data('id')}, dataType: 'json'})
+			.done(function (data) {
+				if (data && data.ok) {
+					$button.closest('.grn-image').remove();
+				} else {
+					$button.prop('disabled', false);
+					window.alert(data && data.error ? data.error : 'The image could not be removed.');
+				}
+			})
+			.fail(function () {
+				$button.prop('disabled', false);
+				window.alert('The image could not be removed. Reload the page and try again.');
+			});
+	});
+});
+</script>
+<?php } ?>
 <?php } ?>
 <br>
 <h1 class="pull-left">Bills</h1>

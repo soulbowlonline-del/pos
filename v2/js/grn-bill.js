@@ -105,6 +105,7 @@
 			+ ' Nothing is saved until you press Update.</span></div>'
 			+ '<div class="ai-grn-thumbs">' + $.map(photos, function (p, i) {
 				return '<label class="ai-grn-photo" title="' + esc(p.name) + '">'
+					+ '<button type="button" class="ai-grn-photo-remove" data-id="' + p.id + '" title="Remove this ' + (p.pdf ? 'PDF' : 'photo') + ' from the GRN">&times;</button>'
 					+ '<div><input type="checkbox" class="ai-grn-photo-tick" value="' + p.id + '" checked> ' + (i + 1) + '</div>'
 					+ '<a href="' + esc(p.url) + '" target="_blank" rel="noopener" title="Open the ' + (p.pdf ? 'PDF' : 'photo') + '">'
 					+ (p.pdf ? '<span class="ai-grn-pdf"><i class="fa fa-file-pdf-o"></i> PDF</span>' : '<img src="' + esc(p.url) + '" alt="Photo ' + (i + 1) + '" loading="lazy">') + '</a>'
@@ -116,6 +117,38 @@
 		$photos.on('change', 'input.ai-grn-photo-tick', function () {
 			$(this).closest('.ai-grn-photo').toggleClass('ai-grn-photo-off', !this.checked);
 			parseState();
+		});
+		// The X on a tile removes that file from the GRN for good - the one
+		// uploaded by mistake - where unticking only leaves it out of this
+		// reading. The server refuses once the GRN is approved.
+		$photos.on('click', '.ai-grn-photo-remove', function (e) {
+			e.preventDefault();
+			var $button = $(this);
+			var $tile = $button.closest('.ai-grn-photo');
+			if (!window.confirm('Remove this file from the GRN? It cannot be brought back.')) {
+				return;
+			}
+			$button.prop('disabled', true);
+			$.ajax({url: cfg.photoDeleteUrl, type: 'POST', data: {id: $button.data('id')}, dataType: 'json'})
+				.done(function (data) {
+					if (!data || !data.ok) {
+						$button.prop('disabled', false);
+						window.alert(data && data.error ? data.error : 'The file could not be removed.');
+						return;
+					}
+					photos = $.grep(photos, function (p) { return String(p.id) !== String($button.data('id')); });
+					$tile.remove();
+					if (!photos.length) {
+						$photos.remove();
+						return;
+					}
+					$photos.find('.ai-grn-photos-head b').text(photos.length + ' ' + word + (photos.length === 1 ? '' : 's') + ' from the app');
+					parseState();
+				})
+				.fail(function () {
+					$button.prop('disabled', false);
+					window.alert('The file could not be removed. Reload the page and try again.');
+				});
 		});
 		$parse.on('click', function () {
 			var ids = ticked();
@@ -142,7 +175,7 @@
 		} else {
 			parseState();
 		}
-		$photos.find('input.ai-grn-photo-tick').prop('disabled', on);
+		$photos.find('input.ai-grn-photo-tick, .ai-grn-photo-remove').prop('disabled', on);
 		$wait.toggle(on);
 		if (on) {
 			$hint.hide();
