@@ -700,6 +700,15 @@ the only record of a decision. Condensed, in sequence:
   `docs/ai-features.md`, which also says what was not: no bill was checked
   against its own GRN. **Not deployed.** The Android app still has to offer
   PDFs in its picker.
+- *"Why this item search is not working when 'All vendor product' is checked
+  in v2?"* (12 Dec) - the tick box had been added to both trees (`12ea549`)
+  as markup only: nothing read it, and its `myUpdateFunc()` did not exist.
+  Now, in `protected/` and `app2/` alike, the Add Item form's barcode lookup
+  (`purchaseBillDetail/ajaxPBillTax`) is sent `all_vendor_data=1` and skips
+  the vendor check (an inactive barcode is still refused; GST or IGST goes by
+  the selected vendor), and the item name search is sent without its vendor.
+  Written here, not copied: the store server's own version has still not been
+  seen. Lookup tested on both stacks locally; the page not clicked signed in.
 - Found while testing, not fixed (asked, answered "not now"): a bill with a
   credit taken off its total (SRAKSHI ENTERPRISES, market return 833.33) has
   lines that do not add up to the amount payable, so it is read a second time

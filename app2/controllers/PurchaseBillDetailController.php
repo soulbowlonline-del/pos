@@ -93,6 +93,9 @@ class PurchaseBillDetailController extends BaseUiController {
 		$item = null;
 		$attr = "";
 		$msg = 'Inactive';
+		// "All Vendor Product" is ticked on the GRN screen: the item need not
+		// be one of the selected vendor's. An inactive barcode is still refused.
+		$all_vendor_data = isset ( $_POST ['all_vendor_data'] ) && $_POST ['all_vendor_data'] == 1;
 		if (isset ( $_POST ['item_detail_id'] ) && isset ( $_POST ['vendor_id'] )) {
 			$itemdetail = ItemDetail::findOne( ['bar_code'=>$_POST ['item_detail_id'],
 					'status'=>ItemDetail::STATUS_ACTIVE
@@ -105,7 +108,7 @@ class PurchaseBillDetailController extends BaseUiController {
 				$query->orderBy(['id' => SORT_DESC]);
 				$query->andWhere('item_detail_id ='.$item->id);
 				$vendor =  $query->one();
-				if($vendor->vendor_id == $_POST ['vendor_id'] ){
+				if($all_vendor_data || $vendor->vendor_id == $_POST ['vendor_id'] ){
 					$msg = 'success';
 				}else{
 					$msg = 'failed';
@@ -142,8 +145,10 @@ class PurchaseBillDetailController extends BaseUiController {
 
 				$tax_type = 0;  // 0 => gst, 1 => igst
 				if ($outlet_model) {
-					$vend = Vendor::findOne( $vendor->vendor_id );
-					if ($vend->state_id != $outlet_model->state_id) {
+					// GST or IGST goes by the vendor billing: the selected one
+					// when the item may be another vendor's, or nobody's.
+					$vend = Vendor::findOne( $all_vendor_data ? $_POST ['vendor_id'] : $vendor->vendor_id );
+					if ($vend && $vend->state_id != $outlet_model->state_id) {
 						$tax_type = 1;
 					}
 				}

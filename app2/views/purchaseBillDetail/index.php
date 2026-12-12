@@ -2008,6 +2008,20 @@ function checkBarcodes(){
 $('#PurchaseBillDetail_bar_code').change(function(){
 	  checkTaxes();	
 	});
+// "All Vendor Product": while it is ticked, the Add Item form takes an item
+// of any vendor. The barcode lookup is told so (ajaxPBillTax), and the item
+// name search is sent without the vendor it would otherwise be limited to.
+function allVendorProducts(){
+	return $('#all_vendor').is(':checked');
+}
+function myUpdateFunc(){
+	$('#PurchaseBillDetail_item_val_id').val('');
+}
+jQuery.ajaxPrefilter(function(options){
+	if(allVendorProducts() && options.url && options.url.indexOf('/item/getAllItems') !== -1){
+		options.url = options.url.replace(/([?&])vendor_id=[^&]*/, '$1vendor_id=');
+	}
+});
 function checkTaxes(){
 //	 var item_id = $('#PurchaseBillDetail_item_id').val();
 	 var item_id = $('#item_hsn_code').val();
@@ -2018,7 +2032,7 @@ function checkTaxes(){
  jQuery.ajax({
 	       'type': 'POST',
 	       'url': '<?php echo Ui::to('purchaseBillDetail/ajaxPBillTax') ?>',
-	       'data': {'item_id': item_id,'item_detail_id':item_detail_id,'vendor_id':vendor_id},
+	       'data': {'item_id': item_id,'item_detail_id':item_detail_id,'vendor_id':vendor_id,'all_vendor_data': allVendorProducts() ? 1 : 0},
 	       dataType: 'json',
 	       'success': function (data) {
 		       console.log('new'+data);
