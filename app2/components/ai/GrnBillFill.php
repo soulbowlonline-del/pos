@@ -409,6 +409,7 @@ class GrnBillFill
                 'rate' => self::num($x['rate'] ?? null),
                 'mrp' => self::num($x['mrp'] ?? null),
                 'discount' => self::num($x['discount_percent'] ?? null),
+                'discount_amount' => self::num($x['discount_amount'] ?? null),
                 'gst' => self::num($x['gst_percent'] ?? null),
                 'amount' => self::num($x['amount'] ?? null),
             ];
@@ -427,7 +428,7 @@ class GrnBillFill
                         $parts[] = self::reading($y, $row, $inclusive);
                         $numbers[] = (int) $lines[$k]['n'];
                         $entry['description'] .= ' + ' . (string) ($y['description'] ?? '');
-                        foreach (['qty' => 'qty', 'free_qty' => 'free_qty', 'amount' => 'amount'] as $key => $from) {
+                        foreach (['qty' => 'qty', 'free_qty' => 'free_qty', 'discount_amount' => 'discount_amount', 'amount' => 'amount'] as $key => $from) {
                             $entry[$key] = ($entry[$key] === null || self::num($y[$from] ?? null) === null) ? null : $entry[$key] + (float) $y[$from];
                         }
                         if (self::num($y['rate'] ?? null) !== $entry['rate']) {
@@ -508,7 +509,8 @@ class GrnBillFill
      * line's, among those that do not put the cost above the MRP. The rate
      * comes from the line's amount, which carries any scheme or discount in
      * rupees; a discount % the bill prints is taken back out of it, because
-     * the screen takes it off again.
+     * the screen takes it off again. So is a discount in rupees, when the
+     * bill's own figures say that is what it is - see beforeDiscount().
      *
      * @param array     $x         the bill line, as read
      * @param array     $row       the grid line (price, mrp, gst, approved_qty)
@@ -520,6 +522,7 @@ class GrnBillFill
         $rate = self::num($x['rate'] ?? null);
         $amount = self::num($x['amount'] ?? null);
         $disc = (float) ($x['discount_percent'] ?? 0);
+        $rupees = $disc > 0 ? 0.0 : (float) ($x['discount_amount'] ?? 0);
         $gst = self::num($x['gst_percent'] ?? null);
         $gst = $gst === null ? (float) ($row['gst'] ?? 0) : $gst;
         $rowPrice = (float) ($row['price'] ?? 0);
@@ -569,26 +572,38 @@ class GrnBillFill
                 } elseif ($rate !== null) {
                     $unit = ($withTax ? $rate / (1 + $gst / 100) : $rate) / $pack;
                 }
-                $off = ($unit !== null && $rowPrice > 0) ? abs($unit - $rowPrice) / $rowPrice : null;
+                $cost = $unit;      // a piece, after any discount in rupees
+                $less = null;       // that discount, before GST, for the line
+                if ($rupees > 0 && $rate > 0 && $amount !== null && $pieces > 0) {
+                    $split = self::beforeDiscount($rate, $rupees, $unit * $pieces, $pieces, $pack, $withTax ? $gst : 0.0);
+                    if ($split !== null) {
+                        list($unit, $less) = $split;
+                    }
+                }
+                // The grid's rate may be the one before the discount or after it.
+                $off = ($unit !== null && $rowPrice > 0) ? min(abs($unit - $rowPrice), abs($cost - $rowPrice)) / $rowPrice : null;
                 if ($fromReceived && ($off === null || $off > 0.10)) {
                     // Dividing what was received by what was billed always
                     // gives some number; it is a pack size only if the rate
                     // then agrees.
                     continue;
                 }
-                $aboveMrp = $unit !== null && $rowMrp > 0 && $unit * (1 + $gst / 100) > 1.1 * $rowMrp;
+                $aboveMrp = $unit !== null && $rowMrp > 0 && $cost * (1 + $gst / 100) > 1.1 * $rowMrp;
                 $sameQty = $pieces !== null && $received > 0 && abs($pieces - $received) < 0.0005;
-                // Least is best: not above the MRP; nearest the grid's rate;
+                // Least is best: not above the MRP; the reading under which
+                // the bill's rate less its discount is its amount, if one is;
+                // nearest the grid's rate;
                 // the quantity received; and, all else equal, as printed.
-                $rank = ($aboveMrp ? 10 : 0) + ($off === null ? 1.0 : min($off, 1.0)) - ($sameQty ? 0.05 : 0) + ($pack > 1 ? 0.002 : 0) + ($withTax ? 0.001 : 0);
+                $rank = ($aboveMrp ? 10 : 0) - ($less !== null ? 2 : 0) + ($off === null ? 1.0 : min($off, 1.0)) - ($sameQty ? 0.05 : 0) + ($pack > 1 ? 0.002 : 0) + ($withTax ? 0.001 : 0);
                 if ($best === null || $rank < $best['rank']) {
-                    $best = ['rank' => $rank, 'pack' => $pack, 'with_tax' => $withTax, 'pieces' => $pieces, 'unit' => $unit, 'off' => $off,
+                    $best = ['rank' => $rank, 'pack' => $pack, 'with_tax' => $withTax, 'pieces' => $pieces, 'unit' => $unit, 'cost' => $cost, 'less' => $less, 'off' => $off,
                              'above_mrp' => $aboveMrp, 'same_qty' => $sameQty, 'qty_agrees' => $sameQty && !$fromReceived];
                 }
             }
         }
         $best['gst'] = $gst;
         $best['discount'] = self::num($x['discount_percent'] ?? null);
+        $best['less_unused'] = $rupees > 0 && $best['less'] === null ? $rupees : 0.0;
         $best['free'] = self::num($x['free_qty'] ?? null) === null ? null : (float) $x['free_qty'] * $best['pack'];
         $mrp = self::num($x['mrp'] ?? null);
         // An MRP below the cost with tax, or several times the grid's, is a
@@ -604,10 +619,43 @@ class GrnBillFill
             $basis[] = ($amount !== null && $best['pieces'] > 0 ? Insights::money($amount) : Insights::money($rate) . ' a pack')
                 . ($best['with_tax'] ? ' with ' . self::trim($gst) . '% GST in it' : '')
                 . ($disc > 0 && $disc < 100 && $amount !== null ? ', after ' . self::trim($disc) . '% discount' : '')
-                . ' = ' . Insights::money($best['unit']) . ' a piece before GST' . ($disc > 0 && $disc < 100 && $amount !== null ? ' and discount' : '');
+                . ($best['less'] !== null ? ', after a discount of ' . Insights::money($best['less']) : '')
+                . ' = ' . Insights::money($best['unit']) . ' a piece before GST' . (($disc > 0 && $disc < 100 && $amount !== null) || $best['less'] !== null ? ' and discount' : '');
         }
         $best['basis'] = implode('; ', $basis);
         return $best;
+    }
+
+    /**
+     * A discount the bill prints in rupees ("Sch Disc 11.51"), taken back out
+     * of the line so that it can go in the grid's Disc Amt with the rate the
+     * bill prints beside it, instead of vanishing into a lower rate.
+     *
+     * Only when the bill's own figures agree: pieces x rate, less the
+     * discount, is the line's value. Otherwise - a discount per piece, or
+     * one the printed rate already has in it - null, and the rate stays the
+     * one the amount gives, which is right for the line's value either way.
+     *
+     * @param float $value the line's value before GST, as its amount gives it
+     * @param float $gst   the GST in the line's amount, 0 when it has none
+     * @return array|null  [rate a piece, the line's discount], both before GST
+     */
+    private static function beforeDiscount($rate, $rupees, $value, $pieces, $pack, $gst)
+    {
+        // What rounding the rate and the amounts to the paisa can do, and
+        // never so much that the line would agree without the discount too.
+        $slack = min(max(0.5, 0.1 + 0.006 * $pieces), $rupees / 2);
+        $best = null;
+        foreach (array_unique([1.0, 1 + $gst / 100]) as $tax) {         // the printed rate and discount before GST, or with it
+            foreach (array_unique([1.0, (float) $pack]) as $per) {      // the rate of a piece, or of a case
+                $unit = $rate / $per / $tax;
+                $gap = abs($pieces * $unit - $rupees / $tax - $value);
+                if ($gap <= $slack && ($best === null || $gap < $best[2])) {
+                    $best = [$unit, $rupees / $tax, $gap];
+                }
+            }
+        }
+        return $best === null ? null : [$best[0], $best[1]];
     }
 
     /** The pack size printed in an item's name: "(24*500ML)", "24 X 500ML", and "(18*" where the print ran out of room. */
@@ -628,6 +676,7 @@ class GrnBillFill
         $pieces = 0.0;
         $value = 0.0;
         $free = 0.0;
+        $less = 0.0;
         foreach ($parts as $p) {
             if ($p['pieces'] === null || $p['unit'] === null) {
                 return $parts[0];   // one of them cannot be read in pieces: no sum to make
@@ -635,6 +684,7 @@ class GrnBillFill
             $pieces += $p['pieces'];
             $value += $p['pieces'] * $p['unit'];
             $free += (float) $p['free'];
+            $less += (float) $p['less'];
         }
         $all = function ($key) use ($parts) {
             $values = array_unique(array_map(function ($p) use ($key) { return var_export($p[$key], true); }, $parts));
@@ -644,6 +694,9 @@ class GrnBillFill
         $out['pieces'] = $pieces;
         $out['unit'] = $pieces > 0 ? $value / $pieces : null;
         $out['free'] = $free;
+        $out['less'] = $less > 0 ? $less : null;
+        $out['less_unused'] = array_sum(array_column($parts, 'less_unused'));
+        $out['cost'] = $pieces > 0 ? ($value - $less) / $pieces : null;
         $out['discount'] = $all('discount');
         $out['mrp'] = $all('mrp');
         $out['mrp_skipped'] = (bool) array_filter(array_column($parts, 'mrp_skipped'));
@@ -665,13 +718,14 @@ class GrnBillFill
         if ($rd['above_mrp']) {
             // A cost above the MRP means the line's unit was not understood
             // (a case taken for a piece). Nothing of it is typed in.
-            return ['fill_qty' => null, 'fill_rate' => null, 'fill_mrp' => null, 'fill_discount' => null, 'fill_free_qty' => null, 'basis' => ''];
+            return ['fill_qty' => null, 'fill_rate' => null, 'fill_mrp' => null, 'fill_discount' => null, 'fill_discount_amt' => null, 'fill_free_qty' => null, 'basis' => ''];
         }
         return [
             'fill_qty' => $rd['pieces'] === null ? null : round($rd['pieces'], 3),
             'fill_rate' => $rd['unit'] === null ? null : round($rd['unit'], 2),
             'fill_mrp' => $rd['mrp'],
             'fill_discount' => $rd['discount'],
+            'fill_discount_amt' => $rd['less'] === null ? null : round($rd['less'], 2),
             'fill_free_qty' => $rd['free'] === null ? null : round($rd['free'], 3),
             'basis' => $rd['basis'],
         ];
@@ -682,11 +736,11 @@ class GrnBillFill
     {
         $flags = [];
         if ($rd['above_mrp']) {
-            $flags[] = ['danger', 'Not filled in: as printed it is ' . Insights::money($rd['unit'] * (1 + $rd['gst'] / 100)) . ' a piece with GST, above the MRP of '
+            $flags[] = ['danger', 'Not filled in: as printed it is ' . Insights::money($rd['cost'] * (1 + $rd['gst'] / 100)) . ' a piece with GST, above the MRP of '
                 . Insights::money($row['mrp']) . '. The bill probably counts cases; enter this line by hand'];
-        } elseif ($rd['unit'] !== null && (float) $row['price'] > 0 && $rd['unit'] > 1.02 * (float) $row['price']) {
-            $flags[] = ['warning', sprintf('Rate %s is %.1f%% above this line\'s rate (%s)', Insights::money($rd['unit']),
-                100 * ($rd['unit'] / (float) $row['price'] - 1), Insights::money($row['price']))];
+        } elseif ($rd['unit'] !== null && (float) $row['price'] > 0 && $rd['cost'] > 1.02 * (float) $row['price']) {
+            $flags[] = ['warning', sprintf('Rate %s is %.1f%% above this line\'s rate (%s)', Insights::money($rd['cost']),
+                100 * ($rd['cost'] / (float) $row['price'] - 1), Insights::money($row['price']))];
         }
         if ($rd['above_mrp']) {
             return $flags;
@@ -694,6 +748,10 @@ class GrnBillFill
         if ($rd['unit'] !== null && (float) $row['price'] > 0 && $rd['unit'] < 0.9 * (float) $row['price']) {
             $flags[] = ['warning', sprintf('Rate %s is %.1f%% below this line\'s rate (%s) - check the quantity unit', Insights::money($rd['unit']),
                 100 * (1 - $rd['unit'] / (float) $row['price']), Insights::money($row['price']))];
+        }
+        if ($rd['less_unused'] > 0) {
+            $flags[] = ['warning', 'The bill prints a discount of ' . Insights::money($rd['less_unused'])
+                . ' that its rate and amount do not explain: not filled into Disc Amt. The rate is the one the amount gives'];
         }
         if ($rd['pieces'] !== null && (float) $row['approved_qty'] > 0 && !$rd['same_qty']) {
             $flags[] = ['warning', 'The bill has ' . self::trim($rd['pieces']) . '; ' . self::trim($row['approved_qty']) . ' was received on this line'];

@@ -240,12 +240,12 @@ class AiController extends BaseUiController
         }
         $out = fopen('php://temp', 'w+');
         fwrite($out, "\xEF\xBB\xBF"); // so Excel reads the ₹ signs as UTF-8
-        fputcsv($out, ['#', 'On bill', 'Barcode on bill', 'HSN', 'Qty', 'Free', 'Rate', 'MRP', 'GST %', 'Batch', 'Expiry', 'Amount',
+        fputcsv($out, ['#', 'On bill', 'Barcode on bill', 'HSN', 'Qty', 'Free', 'Rate', 'MRP', 'Disc %', 'Disc Amt', 'GST %', 'Batch', 'Expiry', 'Amount',
                        'Matched barcode', 'Matched item', 'Matched by', 'Checks']);
         foreach ($result['lines'] as $l) {
             $x = $l['line'];
             fputcsv($out, array_map([$this, 'csvCell'], [$l['n'], $x['description'] ?? '', $x['barcode'] ?? '', $x['hsn'] ?? '',
-                $x['qty'] ?? '', $x['free_qty'] ?? '', $x['rate'] ?? '', $x['mrp'] ?? '', $x['gst_percent'] ?? '', $x['batch'] ?? '',
+                $x['qty'] ?? '', $x['free_qty'] ?? '', $x['rate'] ?? '', $x['mrp'] ?? '', $x['discount_percent'] ?? '', $x['discount_amount'] ?? '', $x['gst_percent'] ?? '', $x['batch'] ?? '',
                 $x['expiry'] ?? '', $x['amount'] ?? '', $l['match']['bar_code'] ?? '', $l['match']['title'] ?? '', $l['how'] ?? '',
                 implode('; ', array_map(function ($f) { return $f[1]; }, $l['flags']))]));
         }

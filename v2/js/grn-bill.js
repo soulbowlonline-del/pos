@@ -287,6 +287,16 @@
 					$('#discount_input' + id).trigger('change');
 					touched++;
 				}
+				// A discount in rupees goes in Disc Amt. The screen keeps a
+				// typed amount only while Disc % is exactly 0.00.
+				if (f.fill_discount_amt !== null && f.fill_discount_amt !== undefined) {
+					put($('#discount_input' + id), 0, 2);
+					$('#discount_input' + id).val('0.00');
+					if (put($('#discount_amt_input' + id), f.fill_discount_amt, 2)) {
+						touched++;
+					}
+					$('#discount_amt_input' + id).trigger('change');
+				}
 				if (f.free_detail_id && put($('#approve_input_qty' + f.free_detail_id), positive(f.fill_free_qty), 3)) {
 					$('#approve_input_qty' + f.free_detail_id).trigger('change');
 					touched++;
@@ -379,12 +389,16 @@
 			return '<span class="ai-flag ' + esc(f[0]) + '">' + esc(f[1]) + '</span>';
 		}).join(' ');
 	}
+	/** As the bill prints it: a percentage, or rupees off the line. */
+	function discount(l) {
+		return l.discount > 0 ? qty(l.discount) + '%' : (l.discount_amount > 0 ? money(l.discount_amount) : '');
+	}
 	function billCells(l) {
 		return '<td>' + l.n + (l.also && l.also.length ? ', ' + l.also.join(', ') : '') + '</td><td>' + esc(l.description) + '</td>'
 			+ '<td class="ai-nowrap">' + qty(l.qty) + ' ' + esc(l.unit) + (l.free_qty ? ' + ' + qty(l.free_qty) + ' free' : '') + '</td>'
-			+ '<td>' + money(positive(l.rate)) + '</td><td>' + money(positive(l.mrp)) + '</td><td>' + qty(l.discount) + '</td><td>' + money(l.amount) + '</td>';
+			+ '<td>' + money(positive(l.rate)) + '</td><td>' + money(positive(l.mrp)) + '</td><td>' + discount(l) + '</td><td>' + money(l.amount) + '</td>';
 	}
-	var billHead = '<th>#</th><th>On the bill</th><th>Qty</th><th>Rate</th><th>MRP</th><th>Disc %</th><th>Amount</th>';
+	var billHead = '<th>#</th><th>On the bill</th><th>Qty</th><th>Rate</th><th>MRP</th><th>Disc</th><th>Amount</th>';
 
 	function section(title, note, head, rows, open) {
 		if (!rows.length) {
@@ -552,7 +566,8 @@
 				return; // the screen has said why, and reloads
 			}
 			var fields = [['#PurchaseBillDetail_approved_qty', positive(l.fill_qty), 3], ['#PurchaseBillDetail_mrp', positive(l.fill_mrp), 2],
-				['#PurchaseBillDetail_price', positive(l.fill_rate), 2], ['#PurchaseBillDetail_discount', l.fill_discount, 2]];
+				['#PurchaseBillDetail_price', positive(l.fill_rate), 2], ['#PurchaseBillDetail_discount', l.fill_discount, 2],
+				['#PurchaseBillDetail_discount_amt', positive(l.fill_discount_amt), 2]];
 			$.each(fields, function (_, x) {
 				if (x[1] !== null) {
 					$(x[0]).val(Number(x[1]).toFixed(x[2])).addClass('ai-filled').trigger('change');

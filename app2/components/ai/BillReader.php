@@ -29,7 +29,8 @@ This is a purchase bill (tax invoice) from a supplier to a retail and grocery st
 - description: the item name exactly as printed. barcode: the EAN/UPC code if printed on the line. item_code: the supplier's own item code if printed. hsn: the HSN/SAC code.
 - qty: billed quantity. free_qty: free or scheme quantity if shown separately, else 0. unit: as printed (PCS, KG, BOX...).
 - Write qty, rate and amount exactly as printed, even when the bill counts cases, boxes or packs: do not convert them to pieces. pack_size: the number of pieces in one case/box/pack when the line is billed that way - from a pack or case column, or from the description, e.g. "(24*500ML)" or "24X500ML" is 24 - else null.
-- rate: the unit rate as printed (usually before tax). mrp: the MRP per unit if printed. discount_percent: the line discount % if printed.
+- rate: the unit rate as printed (usually before tax). mrp: the MRP per unit if printed. discount_percent: the line discount % if printed as a percentage.
+- discount_amount: the discount of the whole line in rupees, when the bill prints an amount (columns such as Disc Amt, Sch Disc, Scheme, CD, TOT Disc); add them together if there are several. Null when there is none or it is zero. A column of percentages goes in discount_percent, not here.
 - gst_percent: the total GST rate of the line. If the bill shows CGST and SGST separately, add them (2.5 + 2.5 = 5). If IGST, use it.
 - batch and expiry as printed; write expiry as YYYY-MM-DD, using the last day of the month when only month and year are printed.
 - amount: the line amount as printed (the taxable value or the line total, whichever the bill shows per line).
@@ -46,7 +47,7 @@ TXT;
      * "either this or null" fields (a 400: "too many parameters with union
      * types") - which the first version, with all twenty optional fields
      * nullable, was, so no bill could be read at all. Text that is not
-     * printed is now an empty string and only the nine numbers that can
+     * printed is now an empty string and only the ten numbers that can
      * really be absent may be null.
      */
     private static function schema()
@@ -56,7 +57,7 @@ TXT;
         $lineProps = [
             'description' => $text, 'barcode' => $text, 'item_code' => $text, 'hsn' => $text,
             'qty' => $number, 'free_qty' => ['type' => 'number'], 'unit' => $text, 'pack_size' => $number, 'rate' => $number, 'mrp' => $number,
-            'discount_percent' => $number, 'gst_percent' => $number, 'batch' => $text, 'expiry' => $text,
+            'discount_percent' => $number, 'discount_amount' => $number, 'gst_percent' => $number, 'batch' => $text, 'expiry' => $text,
             'amount' => $number,
         ];
         $props = [

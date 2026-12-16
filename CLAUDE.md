@@ -713,6 +713,10 @@ the only record of a decision. Condensed, in sequence:
   credit taken off its total (SRAKSHI ENTERPRISES, market return 833.33) has
   lines that do not add up to the amount payable, so it is read a second time
   by Opus, flagged, and GRN lines missing from the bill are not set to 0.
+- *"Discount is not capturing"* (16 Dec, GRN 9990042, SRAKSHI ENTERPRISES) -
+  the bill prints its discount in rupees and the reader asked only for a %.
+  It now reads both; rupees go in Disc Amt beside the printed rate when the
+  bill's own arithmetic confirms them. See `docs/ai-features.md`.
 - The test server's `ANTHROPIC_API_KEY` was refused on 10 Dec (the screen now
   says whether that is a 401 or a 403). `.env` is read on every request, so a
   new key needs no restart.
