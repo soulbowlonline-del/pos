@@ -88,7 +88,9 @@ class GrnBillFill
         $grid = [];
         foreach ($rows as $r) {
             if ((int) $r['is_free'] !== 1) {
-                $grid[] = ['detail_id' => (int) $r['id'], 'item' => (string) $r['title'], 'barcode' => (string) $r['bar_code']];
+                // As saved on the GRN: what the storekeeper compares a bill line with.
+                $grid[] = ['detail_id' => (int) $r['id'], 'item' => (string) $r['title'], 'barcode' => (string) $r['bar_code'],
+                           'mrp' => (float) $r['mrp'], 'received' => (float) $r['approved_qty'], 'ordered' => (float) $r['req_qty'], 'rate' => (float) $r['price']];
             }
         }
         return [
@@ -512,7 +514,8 @@ class GrnBillFill
                 $out['missing'][] = $entry;
             } else {
                 $entry['alternatives'] = array_map(function ($a) {
-                    return ['title' => (string) $a['title'], 'barcode' => (string) $a['barcode'], 'score' => (int) $a['score']];
+                    return ['title' => (string) $a['title'], 'barcode' => (string) $a['barcode'], 'score' => (int) $a['score'],
+                            'mrp' => isset($a['mrp']) ? (float) $a['mrp'] : null];
                 }, $l['alternatives']);
                 $out['unmatched'][] = $entry;
             }

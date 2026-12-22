@@ -248,14 +248,16 @@ class AiController extends BaseUiController
             return null;
         }
         $names = [];
+        $close = [];
         foreach ($last['result']['lines'] ?? [] as $l) {
             $names[(int) $l['n']] = (string) ($l['line']['description'] ?? '');
+            $close[(int) $l['n']] = array_values($l['alternatives'] ?? []);
         }
         $lines = [];
         foreach (GrnBillFill::rows((int) $poid) as $r) {
             $lines[(int) $r['id']] = $r;
         }
-        return ['vendor_id' => (int) $grn[0]['vendor_id'], 'names' => $names, 'lines' => $lines];
+        return ['vendor_id' => (int) $grn[0]['vendor_id'], 'names' => $names, 'close' => $close, 'lines' => $lines];
     }
 
     /**
@@ -279,6 +281,20 @@ class AiController extends BaseUiController
             return ['ok' => false, 'error' => 'Names cannot be saved yet: the table for them has not been created on this server.'];
         }
         $name = $about['names'][(int) $request->post('n', 0)] ?? '';
+        if ($request->post('alt') !== null) {
+            // "This is the item": one of the closest items shown for the bill
+            // line, which is not on this GRN. Only what the reading itself
+            // offered can be chosen, and only while it is still an active item.
+            $alt = $about['close'][(int) $request->post('n', 0)][(int) $request->post('alt')] ?? null;
+            $item = $alt ? (GrnBillFill::itemsByBarcode([(string) $alt['barcode']])[(string) $alt['barcode']] ?? null) : null;
+            if ($item === null) {
+                return ['ok' => false, 'error' => 'That item is not active in the item master any more. Read the bill again.'];
+            }
+            if (VendorItemNames::learn($about['vendor_id'], $name, $item['bar_code'], $item['item_id'], null, 'staff', $poid) !== 'saved') {
+                return ['ok' => false, 'error' => 'The name on this bill line is too short or too long to be saved.'];
+            }
+            return ['ok' => true, 'name' => $name, 'item' => (string) $item['title']];
+        }
         $line = $about['lines'][(int) $request->post('detail_id', 0)] ?? null;
         if ($line === null || (string) $line['bar_code'] === '') {
             return ['ok' => false, 'error' => 'That line is not on this GRN any more. Reload the page and try again.'];

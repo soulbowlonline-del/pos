@@ -255,11 +255,54 @@
 		});
 		return found;
 	}
-	function saveName(n, detailId) {
-		var body = {poid: cfg.poid, n: n, detail_id: detailId};
+	function saveName(n, detailId, alt) {
+		var body = {poid: cfg.poid, n: n};
+		if (alt === undefined) {
+			body.detail_id = detailId;
+		} else {
+			body.alt = alt;
+		}
 		body[cfg.csrfParam] = cfg.csrfToken;
 		return $.ajax({url: cfg.nameUrl, type: 'POST', data: body, dataType: 'json', timeout: 30000});
 	}
+	/** After a name is saved: the page as it was saved, and the same reading filled again. */
+	function refill() {
+		try {
+			window.sessionStorage.setItem(REFILL, String(cfg.poid));
+		} catch (e) { /* "Fill again" does the same by hand */ }
+		window.location.reload();
+	}
+
+	// "This is the item": one of the vendor's items shown beside a bill line
+	// that found nothing. It is not on this GRN, so the line then waits under
+	// "On the bill, not on this GRN" for Add Item - and is known next time.
+	$result.on('click', '.ai-grn-alt', function (e) {
+		e.preventDefault();
+		var $button = $(this);
+		var plan = $result.data('plan');
+		var l = plan && billLine(plan, $button.data('n'));
+		var a = l && l.alternatives && l.alternatives[$button.data('k')];
+		if (!a) {
+			return;
+		}
+		if (!window.confirm('Save "' + l.description + '" as this vendor\'s name for\n' + a.title + (a.mrp > 0 ? ' · MRP ' + money(a.mrp) : '') + ' · ' + a.barcode
+			+ '\nand fill the grid again?\n\nThis item is not on this GRN: the line will be listed for Add Item.\n'
+			+ 'The page reloads: anything typed into the grid and not saved with Update is dropped.')) {
+			return;
+		}
+		$button.prop('disabled', true);
+		saveName(l.n, 0, $button.data('k')).done(function (data) {
+			if (data && data.ok) {
+				refill();
+				return;
+			}
+			$button.prop('disabled', false);
+			window.alert(data && data.error ? data.error : 'The name could not be saved.');
+		}).fail(function () {
+			$button.prop('disabled', false);
+			window.alert('The name could not be saved. Reload the page and try again.');
+		});
+	});
 
 	// "It is this line": the storekeeper says which GRN line a bill line is.
 	$result.on('change', '.ai-grn-pick', function () {
@@ -270,7 +313,7 @@
 		if (!id || !l) {
 			return;
 		}
-		var item = $pick.find('option:selected').text();
+		var item = $pick.find('option:selected').text().replace(/ — same MRP as the bill$/, '');
 		if (!window.confirm('Save "' + l.description + '" as this vendor\'s name for\n' + item + '\nand fill the grid again?\n\n'
 			+ 'The page reloads: anything typed into the grid and not saved with Update is dropped.')) {
 			$pick.val('');
@@ -283,10 +326,7 @@
 				window.alert(data && data.error ? data.error : 'The name could not be saved.');
 				return;
 			}
-			try {
-				window.sessionStorage.setItem(REFILL, String(cfg.poid));
-			} catch (e) { /* "Fill again" does the same by hand */ }
-			window.location.reload();
+			refill();
 		}).fail(function () {
 			$pick.prop('disabled', false).val('');
 			window.alert('The name could not be saved. Reload the page and try again.');
@@ -527,11 +567,36 @@
 		if (!plan.names_kept || !plan.grid || !plan.grid.length) {
 			return '';
 		}
+		/*
+		 * Each line with the figures saved on the GRN, to compare with the
+		 * bill line. The lines no bill line has filled come first - a line
+		 * of the bill that found nothing is nearly always one of those - and
+		 * among them the ones whose MRP is the bill's.
+		 */
+		var free = {};
+		$.each(plan.untouched || [], function (_, u) {
+			free[u.detail_id] = true;
+		});
+		function sameMrp(g) {
+			return l.mrp > 0 && g.mrp > 0 && Math.abs(g.mrp - l.mrp) < 0.005;
+		}
+		function option(g) {
+			return '<option value="' + g.detail_id + '">' + esc(g.item)
+				+ (g.mrp > 0 ? ' · MRP ' + money(g.mrp) : '') + ' · received ' + qty(g.received) + (g.rate > 0 ? ' · rate ' + money(g.rate) : '')
+				+ ' · ' + esc(g.barcode) + (sameMrp(g) ? ' — same MRP as the bill' : '') + '</option>';
+		}
+		function group(label, lines) {
+			lines = $.grep(lines, sameMrp).concat($.grep(lines, sameMrp, true));
+			return lines.length ? '<optgroup label="' + label + '">' + $.map(lines, option).join('') + '</optgroup>' : '';
+		}
+		var others = $.grep(plan.grid, function (g) {
+			return g.detail_id !== current;
+		});
 		return '<select class="ai-grn-pick" data-n="' + l.n + '" title="Saved as this vendor\'s name for the item, for this bill and the next">'
 			+ '<option value="">' + (current ? 'Not this item? Choose the line…' : 'It is this line of the GRN…') + '</option>'
-			+ $.map(plan.grid, function (g) {
-				return g.detail_id === current ? '' : '<option value="' + g.detail_id + '">' + esc(g.item) + ' (' + esc(g.barcode) + ')</option>';
-			}).join('') + '</select>';
+			+ group('Not on the bill yet', $.grep(others, function (g) { return free[g.detail_id]; }))
+			+ group('Already filled from another bill line', $.grep(others, function (g) { return !free[g.detail_id]; }))
+			+ '</select>';
 	}
 	function billCells(l) {
 		return '<td>' + l.n + (l.also && l.also.length ? ', ' + l.also.join(', ') : '') + '</td><td>' + esc(l.description) + '</td>'
@@ -628,13 +693,16 @@
 			}), true);
 
 		html += section('On the bill, not found in the item master',
-			'Find or create the item, then add the line with Add Item as usual. If the item is on this GRN under its DASPOS name, choose its line: '
-			+ 'that is saved as this vendor\'s name for it and the grid is filled again.',
-			billHead + '<th>Closest items</th><th>It is a line of this GRN</th>',
+			'If the item is on this GRN under its DASPOS name, choose its line. If it is one of this vendor\'s items shown beside it, press This is the item. '
+			+ 'Either is saved as this vendor\'s name for it and the grid is filled again. Otherwise find or create the item, then add the line with Add Item as usual.',
+			billHead + '<th>Closest of this vendor\'s items</th><th>It is a line of this GRN</th>',
 			$.map(plan.unmatched, function (l) {
-				return '<tr>' + billCells(l) + '<td>' + $.map(l.alternatives, function (a) {
-					return '<div class="ai-alt">' + esc(a.title) + ' (' + esc(a.barcode) + ')</div>';
-				}).join('') + '</td><td>' + pick(plan, l, 0) + '</td></tr>';
+				return '<tr>' + billCells(l) + '<td>' + ($.map(l.alternatives, function (a, k) {
+					return '<div class="ai-alt">' + esc(a.title) + (a.mrp > 0 ? ' · MRP ' + money(a.mrp) : '') + ' · ' + esc(a.barcode)
+						+ (a.mrp > 0 && l.mrp > 0 && Math.abs(a.mrp - l.mrp) < 0.005 ? ' — same MRP' : '')
+						+ (plan.names_kept ? ' <button type="button" class="btn btn-default btn-xs ai-grn-alt" data-n="' + l.n + '" data-k="' + k + '">This is the item</button>' : '')
+						+ '</div>';
+				}).join('') || '<span class="ai-alt">None of this vendor\'s items is close</span>') + '</td><td>' + pick(plan, l, 0) + '</td></tr>';
 			}), true);
 
 		html += section('On this GRN, not on the bill',

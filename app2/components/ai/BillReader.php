@@ -315,48 +315,94 @@ TXT;
         }
         $code = trim((string) ($line['item_code'] ?? ''));
         if ($code !== '' && $vendorId) {
-            $rows = AiData::rows(self::itemSelect() . ' JOIN tbl_item_vendor iv ON iv.item_detail_id = d.id'
+            // item_detail_id holds the item's id: see vendorItems().
+            $rows = AiData::rows(self::itemSelect() . ' JOIN tbl_item_vendor iv ON iv.item_detail_id = d.item_id'
                 . ' WHERE iv.vendor_id = :v AND iv.item_code = :c AND d.status = 0 AND i.status = 0 ORDER BY d.id DESC LIMIT 1',
                 [':v' => (int) $vendorId, ':c' => $code]);
             if ($rows) {
                 return ['item' => self::enrich($rows[0]), 'how' => 'vendor code', 'alternatives' => []];
             }
         }
+        // By name, among the items this vendor supplies and nowhere else: a
+        // word of the bill ("mango") finds every vendor's mango in the item
+        // master, and a guess from another vendor's range is worse than none.
+        // With no vendor known, or none of its items linked, there is no guess.
         $name = self::normalise((string) ($line['description'] ?? ''));
-        $words = array_values(array_filter(explode(' ', $name), function ($w) {
-            return mb_strlen($w) >= 3 && !preg_match('/^\d+(ml|l|ltr|g|gm|gms|kg|pcs|pc)?$/', $w);
-        }));
-        if (!$words) {
+        $pool = $vendorId ? self::vendorItems((int) $vendorId) : [];
+        if ($name === '' || !$pool) {
             return $none;
         }
-        usort($words, function ($a, $b) { return mb_strlen($b) <=> mb_strlen($a); });
-        $params = [];
-        $conds = [];
-        foreach (array_slice($words, 0, 2) as $k => $w) {
-            $params[':w' . $k] = '%' . strtr($w, ['\\' => '\\\\', '%' => '\%', '_' => '\_']) . '%';
-            $conds[] = 'i.title LIKE :w' . $k;
-        }
-        $rows = AiData::rows(self::itemSelect() . ' WHERE ' . implode(' AND ', $conds) . ' AND d.status = 0 AND i.status = 0 LIMIT 60', $params);
-        if (!$rows && count($conds) > 1) {
-            unset($params[':w1']);
-            $rows = AiData::rows(self::itemSelect() . ' WHERE ' . $conds[0] . ' AND d.status = 0 AND i.status = 0 LIMIT 60', $params);
-        }
+        $said = self::tokens($name);
+        $mrp = (float) ($line['mrp'] ?? 0);
         $scored = [];
-        foreach ($rows as $r) {
-            similar_text($name, self::normalise($r['title']), $pct);
-            $scored[] = [$pct, $r];
+        foreach ($pool as $r) {
+            $title = self::normalise($r['title']);
+            similar_text($name, $title, $pct);
+            // Whole words and sizes the two names share count beside the
+            // likeness of the letters: "KW MANGO IC 700 ML" is the mango 700ml.
+            $shared = count(array_intersect($said, self::tokens($title)));
+            if ($shared === 0 && $pct < 60) {
+                continue;   // nothing in common: not a guess worth showing
+            }
+            $scored[] = [$pct + 10 * $shared, $pct, $mrp > 0 && abs((float) $r['mrp'] - $mrp) < 0.005 ? 1 : 0, $r];
         }
-        usort($scored, function ($a, $b) { return $b[0] <=> $a[0]; });
+        usort($scored, function ($a, $b) {
+            return [$b[0], $b[2], (int) $b[3]['id']] <=> [$a[0], $a[2], (int) $a[3]['id']];
+        });
         $alts = [];
-        foreach (array_slice($scored, 0, 3) as $s) {
-            $alts[] = ['title' => $s[1]['title'], 'barcode' => $s[1]['bar_code'], 'score' => (int) round($s[0]),
-                       'link' => Ui::to('item/update', ['id' => $s[1]['item_id']])];
+        $seen = [];
+        foreach ($scored as $s) {
+            if (isset($seen[(int) $s[3]['item_id']])) {
+                continue;   // an item's other barcodes and MRPs: the best one stands for it
+            }
+            $seen[(int) $s[3]['item_id']] = true;
+            $alts[] = ['title' => $s[3]['title'], 'barcode' => $s[3]['bar_code'], 'score' => (int) round($s[1]), 'mrp' => (float) $s[3]['mrp'],
+                       'link' => Ui::to('item/update', ['id' => $s[3]['item_id']])];
+            if (count($alts) === 3) {
+                break;
+            }
         }
-        if ($scored && $scored[0][0] >= 70) {
-            return ['item' => self::enrich($scored[0][1]), 'how' => 'name ' . (int) round($scored[0][0]) . '%',
+        if ($scored && $scored[0][1] >= 70) {
+            return ['item' => self::enrich($scored[0][3]), 'how' => 'name ' . (int) round($scored[0][1]) . '%',
                     'alternatives' => array_slice($alts, 1)];
         }
         return ['item' => null, 'how' => null, 'alternatives' => $alts];
+    }
+
+    /**
+     * The active items a vendor supplies (tbl_item_vendor), every barcode of
+     * each. The link's item_detail_id column holds the item's id - its
+     * foreign key is to tbl_item, and the GRN screen's own vendor check
+     * (purchaseBillDetail/ajaxPBillTax) reads it so.
+     */
+    private static function vendorItems($vendorId)
+    {
+        static $kept = [];
+        if (!isset($kept[$vendorId])) {
+            $rows = [];
+            foreach (AiData::rows(self::itemSelect() . ' WHERE d.status = 0 AND i.status = 0'
+                . ' AND i.id IN (SELECT iv.item_detail_id FROM tbl_item_vendor iv WHERE iv.vendor_id = :v) ORDER BY d.id DESC LIMIT 5000', [':v' => $vendorId]) as $r) {
+                $rows[(int) $r['id']] = $r;
+            }
+            $kept[$vendorId] = array_values($rows);
+        }
+        return $kept[$vendorId];
+    }
+
+    /** The words of a name that say what it is: words of three letters or more, and the numbers in it. */
+    private static function tokens($name)
+    {
+        $out = [];
+        foreach (explode(' ', $name) as $w) {
+            if (preg_match_all('/\d+/', $w, $m)) {
+                foreach ($m[0] as $number) {
+                    $out[] = $number;   // "700ml" is 700; "8x700" is 8 and 700
+                }
+            } elseif (mb_strlen($w) >= 3) {
+                $out[] = $w;
+            }
+        }
+        return array_values(array_unique($out));
     }
 
     private static function enrich(array $item)

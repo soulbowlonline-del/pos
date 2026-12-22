@@ -727,6 +727,11 @@ the only record of a decision. Condensed, in sequence:
   `db_changes/2026-12-22-ai-vendor-item-name.sql` on the server. The BRB bill
   itself has not been seen from here; its seven lines are to be fixed once on
   the screen with the picker. See `docs/ai-features.md`.
+- *"Build both, but don't fallback to full inventory for search"* (22 Dec) -
+  a bill line's closest items are searched among the vendor's own items
+  (`tbl_item_vendor`) and nowhere else, and each can be saved as the vendor's
+  name with "This is the item". `tbl_item_vendor.item_detail_id` holds the
+  item's id, not the barcode row's. The panel no longer names the model.
 - The test server's `ANTHROPIC_API_KEY` was refused on 10 Dec (the screen now
   says whether that is a 401 or a 403). `.env` is read on every request, so a
   new key needs no restart.
