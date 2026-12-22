@@ -11,6 +11,7 @@ use app\components\ai\GrnBillFill;
 use app\components\ai\GrnPhotos;
 use app\components\ai\Insights;
 use app\components\ai\InsightSummary;
+use app\components\ai\VendorItemNames;
 use Yii;
 use yii\web\ForbiddenHttpException;
 use yii\web\Response;
@@ -44,7 +45,8 @@ class AiController extends BaseUiController
             'verbs' => [
                 'class' => \yii\filters\VerbFilter::class,
                 'actions' => ['summary' => ['POST'], 'bill-csv' => ['GET'], 'check' => ['GET'],
-                              'bill-grn' => ['POST'], 'bill-grn-last' => ['GET'], 'bill-grn-photos' => ['POST']],
+                              'bill-grn' => ['POST'], 'bill-grn-last' => ['GET'], 'bill-grn-photos' => ['POST'],
+                              'bill-name' => ['POST'], 'bill-learn' => ['POST'], 'bill-name-delete' => ['POST']],
             ],
         ];
     }
@@ -229,6 +231,117 @@ class AiController extends BaseUiController
         } catch (AiException $e) {
             return ['ok' => false, 'error' => $e->getMessage()];
         }
+    }
+
+    /**
+     * The bill read for this GRN in this session, its lines by their number,
+     * and the GRN - or null when there is none to speak of.
+     */
+    private function readingFor($poid)
+    {
+        $last = Yii::$app->session['ai_bill_grn'];
+        if ((int) $poid <= 0 || !$last || (int) $last['poid'] !== (int) $poid) {
+            return null;
+        }
+        $grn = \app\components\ai\AiData::rows('SELECT id, vendor_id FROM tbl_purchase_bill WHERE id = :id', [':id' => (int) $poid]);
+        if (!$grn || (int) $grn[0]['vendor_id'] <= 0) {
+            return null;
+        }
+        $names = [];
+        foreach ($last['result']['lines'] ?? [] as $l) {
+            $names[(int) $l['n']] = (string) ($l['line']['description'] ?? '');
+        }
+        $lines = [];
+        foreach (GrnBillFill::rows((int) $poid) as $r) {
+            $lines[(int) $r['id']] = $r;
+        }
+        return ['vendor_id' => (int) $grn[0]['vendor_id'], 'names' => $names, 'lines' => $lines];
+    }
+
+    /**
+     * "It is this line": the storekeeper picks the GRN line for a line of
+     * the bill, or confirms the one it was paired with. Remembered as this
+     * vendor's name for the item; the panel then fills again.
+     *
+     * The name comes from the reading kept in the session and the item from
+     * this GRN's own line - the page only says which two belong together.
+     */
+    public function actionBillName()
+    {
+        Yii::$app->response->format = Response::FORMAT_JSON;
+        $request = Yii::$app->request;
+        $poid = (int) $request->post('poid', 0);
+        $about = $this->readingFor($poid);
+        if ($about === null) {
+            return ['ok' => false, 'error' => 'No bill has been read for this GRN since you signed in. Read the bill again.'];
+        }
+        if (!VendorItemNames::available()) {
+            return ['ok' => false, 'error' => 'Names cannot be saved yet: the table for them has not been created on this server.'];
+        }
+        $name = $about['names'][(int) $request->post('n', 0)] ?? '';
+        $line = $about['lines'][(int) $request->post('detail_id', 0)] ?? null;
+        if ($line === null || (string) $line['bar_code'] === '') {
+            return ['ok' => false, 'error' => 'That line is not on this GRN any more. Reload the page and try again.'];
+        }
+        if (VendorItemNames::learn($about['vendor_id'], $name, $line['bar_code'], $line['item_id'], null, 'staff', $poid) !== 'saved') {
+            return ['ok' => false, 'error' => 'The name on this bill line is too short or too long to be saved.'];
+        }
+        return ['ok' => true, 'name' => $name, 'item' => (string) $line['title']];
+    }
+
+    /**
+     * After Update on a GRN that was filled from a bill: the pairs of bill
+     * line and GRN line that were filled and saved are remembered as the
+     * vendor's names. Sent by the page as it reloads (a beacon), so it
+     * answers nothing the page waits for.
+     *
+     * pairs: JSON, [{"n": [bill line numbers], "detail_id": .., "pack": ..}]
+     */
+    public function actionBillLearn()
+    {
+        Yii::$app->response->format = Response::FORMAT_JSON;
+        $request = Yii::$app->request;
+        $poid = (int) $request->post('poid', 0);
+        $about = $this->readingFor($poid);
+        $pairs = json_decode((string) $request->post('pairs', '[]'), true);
+        if ($about === null || !is_array($pairs) || !VendorItemNames::available()) {
+            return ['ok' => false, 'saved' => 0];
+        }
+        $saved = 0;
+        foreach (array_slice($pairs, 0, 300) as $p) {
+            $line = is_array($p) ? ($about['lines'][(int) ($p['detail_id'] ?? 0)] ?? null) : null;
+            if ($line === null || (string) $line['bar_code'] === '' || (float) $line['approved_qty'] <= 0) {
+                continue;   // not this GRN's line, or saved with nothing received
+            }
+            $numbers = array_slice((array) ($p['n'] ?? []), 0, 10);
+            foreach ($numbers as $n) {
+                $name = $about['names'][(int) $n] ?? '';
+                $pack = count($numbers) === 1 ? ($p['pack'] ?? null) : null;
+                if ($name !== '' && VendorItemNames::learn($about['vendor_id'], $name, $line['bar_code'], $line['item_id'], $pack, 'update', $poid) === 'saved') {
+                    $saved++;
+                }
+            }
+        }
+        return ['ok' => true, 'saved' => $saved];
+    }
+
+    /** The names remembered for each vendor, and a way to take a wrong one out. */
+    public function actionBillNames($vendor = 0)
+    {
+        $this->view->title = 'DASPOS - Vendor item names';
+        return $this->render('bill-names', [
+            'available' => VendorItemNames::available(),
+            'vendors' => VendorItemNames::vendors(),
+            'vendor' => (int) $vendor,
+            'names' => (int) $vendor > 0 ? VendorItemNames::listFor((int) $vendor) : [],
+        ]);
+    }
+
+    public function actionBillNameDelete()
+    {
+        $request = Yii::$app->request;
+        VendorItemNames::remove((int) $request->post('id', 0));
+        return $this->redirect(['/ai/bill-names', 'vendor' => (int) $request->post('vendor', 0)]);
     }
 
     /** The last bill read in this session, as CSV. */

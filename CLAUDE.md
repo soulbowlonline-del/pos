@@ -717,6 +717,16 @@ the only record of a decision. Condensed, in sequence:
   the bill prints its discount in rupees and the reader asked only for a %.
   It now reads both; rupees go in Disc Amt beside the printed rate when the
   bill's own arithmetic confirms them. See `docs/ai-features.md`.
+- *"For BRB Enterprises, 13,11,9,6,5,4,2 these items are not matching. Can we
+  maintain different inventory items as vendors will be having different item
+  name?"* → *"when they will save the GRN, it will be filled automatically?"*
+  → *"Yes build"* (22 Dec) - one item stays in the item master; the vendor's
+  name for it is remembered per vendor in `tbl_ai_vendor_item_name` when a GRN
+  filled from a bill is saved with Update, or when staff pick the GRN line for
+  a bill line on the panel. Listed at `/v2/ai/bill-names`. Needs
+  `db_changes/2026-12-22-ai-vendor-item-name.sql` on the server. The BRB bill
+  itself has not been seen from here; its seven lines are to be fixed once on
+  the screen with the picker. See `docs/ai-features.md`.
 - The test server's `ANTHROPIC_API_KEY` was refused on 10 Dec (the screen now
   says whether that is a 401 or a 403). `.env` is read on every request, so a
   new key needs no restart.

@@ -192,6 +192,7 @@
 		}
 		var applied = apply(data);
 		render(data, applied);
+		lastFill = {plan: data, stats: applied};
 	}
 	function failed(xhr, status) {
 		busy(false);
@@ -222,6 +223,134 @@
 	$again.on('click', function () {
 		busy(true);
 		$.ajax({url: cfg.lastUrl, type: 'GET', dataType: 'json', cache: false, timeout: 60000}).done(done).fail(failed);
+	});
+
+	// ---------------------------------------------------- the vendor's names
+
+	// What was filled on this page: the pairs Update makes the vendor's names.
+	var lastFill = null;
+
+	/*
+	 * After "it is this line" the page reloads, so that the grid is as it was
+	 * saved, and the same reading is filled in again with the name now known.
+	 */
+	var REFILL = 'daspos-grn-refill';
+	try {
+		if (window.sessionStorage.getItem(REFILL) === String(cfg.poid)) {
+			window.sessionStorage.removeItem(REFILL);
+			if (cfg.last && cfg.poid && !cfg.reason) {
+				$again.trigger('click');
+			}
+		}
+	} catch (e) { /* no session storage: the button is there to press */ }
+
+	function billLine(plan, n) {
+		var found = null;
+		$.each([plan.fills, plan.missing, plan.unmatched], function (_, list) {
+			$.each(list, function (_, l) {
+				if (l.n === n) {
+					found = l;
+				}
+			});
+		});
+		return found;
+	}
+	function saveName(n, detailId) {
+		var body = {poid: cfg.poid, n: n, detail_id: detailId};
+		body[cfg.csrfParam] = cfg.csrfToken;
+		return $.ajax({url: cfg.nameUrl, type: 'POST', data: body, dataType: 'json', timeout: 30000});
+	}
+
+	// "It is this line": the storekeeper says which GRN line a bill line is.
+	$result.on('change', '.ai-grn-pick', function () {
+		var $pick = $(this);
+		var plan = $result.data('plan');
+		var id = parseInt($pick.val(), 10);
+		var l = plan && billLine(plan, $pick.data('n'));
+		if (!id || !l) {
+			return;
+		}
+		var item = $pick.find('option:selected').text();
+		if (!window.confirm('Save "' + l.description + '" as this vendor\'s name for\n' + item + '\nand fill the grid again?\n\n'
+			+ 'The page reloads: anything typed into the grid and not saved with Update is dropped.')) {
+			$pick.val('');
+			return;
+		}
+		$pick.prop('disabled', true);
+		saveName(l.n, id).done(function (data) {
+			if (!data || !data.ok) {
+				$pick.prop('disabled', false).val('');
+				window.alert(data && data.error ? data.error : 'The name could not be saved.');
+				return;
+			}
+			try {
+				window.sessionStorage.setItem(REFILL, String(cfg.poid));
+			} catch (e) { /* "Fill again" does the same by hand */ }
+			window.location.reload();
+		}).fail(function () {
+			$pick.prop('disabled', false).val('');
+			window.alert('The name could not be saved. Reload the page and try again.');
+		});
+	});
+
+	// A pair that rested on its place alone, confirmed: nothing to fill again.
+	$result.on('click', '.ai-grn-confirm', function (e) {
+		e.preventDefault();
+		var $button = $(this).prop('disabled', true);
+		saveName($button.data('n'), $button.data('id')).done(function (data) {
+			if (data && data.ok) {
+				$button.replaceWith('<span class="ai-flag ok">saved as this vendor\'s name</span>');
+			} else {
+				$button.prop('disabled', false);
+				window.alert(data && data.error ? data.error : 'The name could not be saved.');
+			}
+		}).fail(function () {
+			$button.prop('disabled', false);
+			window.alert('The name could not be saved. Reload the page and try again.');
+		});
+	});
+
+	/*
+	 * Update (or Save) answered "Success" for a grid that was filled from a
+	 * bill on this page: the bill lines and the GRN lines they filled are
+	 * what the storekeeper checked and saved, so each bill name is remembered
+	 * as this vendor's name for that item. Not the pairs that rest on their
+	 * place alone, not lines saved with nothing received, and not the ones a
+	 * barcode or a name already known settled. Sent as a beacon: the screen
+	 * reloads as soon as it has said the data is saved.
+	 */
+	$(document).ajaxSuccess(function (event, xhr, settings) {
+		if (!lastFill || !lastFill.plan.names_kept || !cfg.learnUrl || !settings
+			|| String(settings.url).indexOf('purchaseBillDetail/ajaxupdate') === -1
+			|| $.trim(String(xhr.responseText)).indexOf('Success') !== 0) {
+			return;
+		}
+		var pairs = [];
+		$.each(lastFill.plan.fills, function (_, f) {
+			var how = String(f.how || '');
+			if ($.inArray(f, lastFill.stats.absent) !== -1 || f.by_place || f.fill_qty === null
+				|| how === 'barcode' || how.indexOf("this vendor's name") === 0
+				|| num($('#approve_input_qty' + f.detail_id).val()) <= 0) {
+				return;
+			}
+			var pair = {n: [f.n].concat(f.also || []), detail_id: f.detail_id};
+			var times = f.qty > 0 && f.fill_qty > 0 ? f.fill_qty / f.qty : 0;
+			if (pair.n.length === 1 && times >= 2 && Math.abs(times - Math.round(times)) < 1e-6) {
+				pair.pack = Math.round(times);   // the bill counts boxes of this many
+			}
+			pairs.push(pair);
+		});
+		lastFill = null;
+		if (!pairs.length) {
+			return;
+		}
+		var body = new window.FormData();
+		body.append(cfg.csrfParam, cfg.csrfToken);
+		body.append('poid', cfg.poid);
+		body.append('pairs', JSON.stringify(pairs));
+		if (!window.navigator.sendBeacon || !window.navigator.sendBeacon(cfg.learnUrl, body)) {
+			$.ajax({url: cfg.learnUrl, type: 'POST', data: body, processData: false, contentType: false, async: false});
+		}
 	});
 
 	// ----------------------------------------------------------------- fill
@@ -393,6 +522,17 @@
 	function discount(l) {
 		return l.discount > 0 ? qty(l.discount) + '%' : (l.discount_amount > 0 ? money(l.discount_amount) : '');
 	}
+	/** "It is this line": the GRN's lines to choose from, for a bill line paired wrongly or not at all. */
+	function pick(plan, l, current) {
+		if (!plan.names_kept || !plan.grid || !plan.grid.length) {
+			return '';
+		}
+		return '<select class="ai-grn-pick" data-n="' + l.n + '" title="Saved as this vendor\'s name for the item, for this bill and the next">'
+			+ '<option value="">' + (current ? 'Not this item? Choose the line…' : 'It is this line of the GRN…') + '</option>'
+			+ $.map(plan.grid, function (g) {
+				return g.detail_id === current ? '' : '<option value="' + g.detail_id + '">' + esc(g.item) + ' (' + esc(g.barcode) + ')</option>';
+			}).join('') + '</select>';
+	}
 	function billCells(l) {
 		return '<td>' + l.n + (l.also && l.also.length ? ', ' + l.also.join(', ') : '') + '</td><td>' + esc(l.description) + '</td>'
 			+ '<td class="ai-nowrap">' + qty(l.qty) + ' ' + esc(l.unit) + (l.free_qty ? ' + ' + qty(l.free_qty) + ' free' : '') + '</td>'
@@ -419,7 +559,6 @@
 			+ '<div><span>Vendor on bill</span>' + esc(b.vendor_name) + '</div>'
 			+ '<div><span>Bill no. / date</span>' + esc(b.bill_no) + (b.bill_date || b.bill_date_printed ? ' / ' + esc(b.bill_date || b.bill_date_printed) : '') + '</div>'
 			+ '<div><span>Bill total / GST</span>' + money(b.bill_total) + (b.tax_total !== null ? ' / ' + money(b.tax_total) : '') + '</div>'
-			+ '<div><span>Read by</span>' + esc(plan.model) + '</div>'
 			+ '</div>';
 
 		// A grid line can hold two bill lines (one item under two of the vendor's names).
@@ -468,7 +607,10 @@
 				return '<tr class="ai-grn-goto" data-id="' + f.detail_id + '">' + billCells(f)
 					+ '<td class="ai-nowrap">' + (f.fill_qty === null && f.fill_rate === null ? '<em>not filled in</em>' : qty(f.fill_qty) + ' at ' + money(f.fill_rate))
 					+ (f.basis ? '<div class="ai-alt ai-grn-basis">' + esc(f.basis) + '</div>' : '') + '</td>'
-					+ '<td>' + esc(f.item) + '<div class="ai-alt">' + esc(f.barcode) + ' &middot; by ' + esc(f.how) + '</div></td>'
+					+ '<td>' + esc(f.item) + '<div class="ai-alt">' + esc(f.barcode) + ' &middot; by ' + esc(f.how) + '</div>'
+					+ (f.by_place && plan.names_kept ? '<button type="button" class="btn btn-default btn-xs ai-grn-confirm" data-n="' + f.n + '" data-id="' + f.detail_id
+						+ '" title="Paired by its place on the bill only. Confirm to save it as this vendor\'s name for the item">It is this item</button> ' : '')
+					+ pick(plan, f, f.detail_id) + '</td>'
 					+ '<td>' + ($.inArray(f, stats.absent) === -1 ? '' : '<span class="ai-flag danger">This line is not in the grid any more - reload the page and fill again</span> ')
 					+ flags(f.flags) + '</td></tr>';
 			}), stats.absent.length > 0);
@@ -476,21 +618,23 @@
 		html += section('On the bill, not on this GRN',
 			'These items are in the item master but this GRN has no line for them. Press Update first, so what was filled is kept; then use '
 			+ '<b>Put in Add Item</b>, check the line and press Add Item.',
-			billHead + '<th>Item in DASPOS</th><th>Checks</th><th></th>',
+			billHead + '<th>Item in DASPOS</th><th>Checks</th><th></th><th>Or it is a line of this GRN</th>',
 			$.map(plan.missing, function (l, i) {
 				return '<tr>' + billCells(l)
 					+ '<td>' + esc(l.item) + '<div class="ai-alt">' + esc(l.barcode) + ' &middot; by ' + esc(l.how) + '</div></td>'
 					+ '<td>' + flags(l.flags) + '</td>'
-					+ '<td><button type="button" class="btn btn-default btn-xs ai-grn-add" data-i="' + i + '">Put in Add Item</button></td></tr>';
+					+ '<td><button type="button" class="btn btn-default btn-xs ai-grn-add" data-i="' + i + '">Put in Add Item</button></td>'
+					+ '<td>' + pick(plan, l, 0) + '</td></tr>';
 			}), true);
 
 		html += section('On the bill, not found in the item master',
-			'Find or create the item, then add the line with Add Item as usual.',
-			billHead + '<th>Closest items</th>',
+			'Find or create the item, then add the line with Add Item as usual. If the item is on this GRN under its DASPOS name, choose its line: '
+			+ 'that is saved as this vendor\'s name for it and the grid is filled again.',
+			billHead + '<th>Closest items</th><th>It is a line of this GRN</th>',
 			$.map(plan.unmatched, function (l) {
 				return '<tr>' + billCells(l) + '<td>' + $.map(l.alternatives, function (a) {
 					return '<div class="ai-alt">' + esc(a.title) + ' (' + esc(a.barcode) + ')</div>';
-				}).join('') + '</td></tr>';
+				}).join('') + '</td><td>' + pick(plan, l, 0) + '</td></tr>';
 			}), true);
 
 		html += section('On this GRN, not on the bill',
@@ -506,7 +650,9 @@
 		html += '<p class="ai-grn-actions">'
 			+ '<a class="btn btn-default btn-sm" href="' + esc(cfg.csvUrl) + '"><i class="fa fa-download"></i> The reading as CSV</a> '
 			+ (stats.cells ? '<button type="button" class="btn btn-default btn-sm ai-grn-undo"><i class="fa fa-undo"></i> Undo the fill</button> ' : '')
-			+ '<span class="ai-sub">The reading can be wrong where the print is unclear - the paper bill decides.</span></p>';
+			+ '<span class="ai-sub">The reading can be wrong where the print is unclear - the paper bill decides.'
+			+ (plan.names_kept ? ' When you press Update, the names on this bill are saved as this vendor\'s names for the items they filled - '
+				+ '<a href="' + esc(cfg.namesUrl) + '?vendor=' + plan.vendor_id + '" target="_blank">see this vendor\'s names</a>.' : '') + '</span></p>';
 		html += '</div></div>';
 
 		$result.html(html).show();
@@ -515,7 +661,7 @@
 
 	// Go to a grid line and flash it.
 	$result.on('click', '.ai-grn-goto', function (e) {
-		if ($(e.target).closest('button').length) {
+		if ($(e.target).closest('button, select, a').length && !$(e.target).closest('a.ai-grn-goto').length) {
 			return;
 		}
 		e.preventDefault();

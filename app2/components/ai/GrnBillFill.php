@@ -74,12 +74,23 @@ class GrnBillFill
         $retry = null;
         if (!empty($result['retry'])) {
             $r = $result['retry'];
-            $retry = AiConfig::label($r['first']) . ' could not read this bill cleanly (' . rtrim($r['why'], '.') . '), so it was read again by '
-                . AiConfig::label($r['second']) . '.' . ($r['failed'] ? ' That second reading failed too; the first reading is used.' : '');
+            // Which model read it is on the usage page, not on the storekeeper's screen.
+            $retry = 'The first reading of this bill was not clean (' . rtrim($r['why'], '.') . '), so it was read a second time.'
+                . ($r['failed'] ? ' That second reading failed too; the first reading is used.' : '');
         }
         $inclusive = self::amountsIncludeTax($bill);
         $names = self::vendorNames($grn['vendor_id'] ?? 0);
-        $lines = self::withVendorNames($result['lines'], $names, self::itemsByBarcode(array_values($names['items'])));
+        // The owner's instructions for the vendor, and the names remembered
+        // from its earlier GRNs (VendorItemNames).
+        $learned = VendorItemNames::forVendor($grn['vendor_id'] ?? 0);
+        $lines = self::withVendorNames($result['lines'], $names,
+            self::itemsByBarcode(array_merge(array_values($names['items']), array_column($learned, 'bar_code'))), $learned);
+        $grid = [];
+        foreach ($rows as $r) {
+            if ((int) $r['is_free'] !== 1) {
+                $grid[] = ['detail_id' => (int) $r['id'], 'item' => (string) $r['title'], 'barcode' => (string) $r['bar_code']];
+            }
+        }
         return [
             'file' => (string) ($result['file'] ?? ''),
             'model' => AiConfig::label($result['model'] ?? ''),
@@ -97,6 +108,10 @@ class GrnBillFill
             ],
             'flags' => $flags,
             'line_count' => count($result['lines']),
+            // For the panel's "it is this line" picker, and whether a choice can be remembered.
+            'grid' => $grid,
+            'names_kept' => VendorItemNames::available(),
+            'vendor_id' => (int) ($grn['vendor_id'] ?? 0),
         ] + self::assign($lines, $rows, $inclusive);
     }
 
@@ -142,8 +157,12 @@ class GrnBillFill
      * @param array $lines BillReader::review()'s lines
      * @param array $names self::vendorNames()
      * @param array $items self::itemsByBarcode() of the names' barcodes
+     * @param array $learned VendorItemNames::forVendor(): the names remembered
+     *                       from this vendor's earlier GRNs. A whole name, not
+     *                       a part of one, and looked at first: it is what a
+     *                       person saw and saved for exactly this line.
      */
-    public static function withVendorNames(array $lines, array $names, array $items)
+    public static function withVendorNames(array $lines, array $names, array $items, array $learned = [])
     {
         $units = [];
         foreach ($names['units'] as $unit => $pieces) {
@@ -176,6 +195,17 @@ class GrnBillFill
                 }
             }
             $said = ' ' . BillReader::normalise((string) ($l['line']['description'] ?? '')) . ' ';
+            $known = $learned[trim($said)] ?? null;
+            if ($known !== null && isset($items[(string) $known['bar_code']])) {
+                $l['match'] = $items[(string) $known['bar_code']];
+                $l['how'] = "this vendor's name for it, saved from an earlier GRN";
+                $l['alternatives'] = [];
+                $l['flags'] = array_values(array_filter($l['flags'], function ($f) { return strpos($f[1], 'Expire') === 0; }));
+                if ((float) ($known['pack_size'] ?? 0) > 1 && (float) ($l['line']['pack_size'] ?? 0) <= 1) {
+                    $l['line']['pack_size'] = (float) $known['pack_size'];   // weighed like a printed one, not forced
+                }
+                continue;
+            }
             foreach ($called as $name => $item) {
                 if ($name !== '' && strpos($said, ' ' . $name . ' ') !== false) {
                     $l['match'] = $item;
@@ -387,9 +417,11 @@ class GrnBillFill
                 }
             }
         }
+        $placed = [];
         foreach ($byPlace as $i => $c) {
             $id = (int) $c['row']['id'];
             if (!isset($taken[$i]) && !isset($used[$id])) {
+                $placed[$i] = true;
                 $taken[$i] = [$c['row'], $c['how']];
                 $used[$id] = true;
                 $pairFlag[$i] = $c['flag'];
@@ -439,6 +471,9 @@ class GrnBillFill
                     $entry['also'] = array_slice($numbers, 1);
                 }
                 $entry['covers'] = 1 + count($joins[$i] ?? []);
+                // A pair resting on its place alone is not remembered as the
+                // vendor's name for the item until a person confirms it.
+                $entry['by_place'] = isset($placed[$i]);
                 $entry += self::fillValues($rd);
                 $flags = self::rowFlags($entry, $rd, $row);
                 if (!empty($joins[$i])) {

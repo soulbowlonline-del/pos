@@ -69,12 +69,10 @@ $qty = function ($v) { return $v === null || $v === '' ? '' : rtrim(rtrim(number
 				<div><span>Bill no. / date</span><?php echo Html::encode(trim($bill['bill_no'] . ' / ' . $bill['bill_date'], ' /')); ?></div>
 				<div><span>Bill total / GST</span>&#8377;<?php echo $money($bill['bill_total']); ?> / &#8377;<?php echo $money($bill['tax_total']); ?></div>
 				<div><span>Lines matched</span><?php echo (int) $result['matched']; ?> of <?php echo count($result['lines']); ?></div>
-				<div><span>Read by</span><?php echo Html::encode(AiConfig::label($result['model'] ?? '')); ?></div>
 			</div>
 			<?php if (!empty($result['retry'])) { $r = $result['retry']; ?>
 			<div class="ai-note"><i class="fa fa-refresh"></i>
-				<?php echo Html::encode(AiConfig::label($r['first'])); ?> could not read this bill cleanly (<?php echo Html::encode(rtrim($r['why'], '.')); ?>),
-				so it was read again by <?php echo Html::encode(AiConfig::label($r['second'])); ?>.
+				The first reading of this bill was not clean (<?php echo Html::encode(rtrim($r['why'], '.')); ?>), so it was read a second time.
 				<?php if ($r['failed']) { ?>That second reading failed too (<?php echo Html::encode(rtrim($r['failed'], '.')); ?>); the first reading is shown.<?php } ?>
 			</div>
 			<?php } ?>

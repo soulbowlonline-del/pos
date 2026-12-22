@@ -41,6 +41,12 @@ $this->registerCssFile('/v2/css/ai.css?v=20260930');
 			<p>Upload a photo or PDF of a supplier's bill. Each line is matched to the item master and checked for MRP, GST, rate and expiry before the GRN is entered. On the Goods Received Note screen, the button under Merge reads the bill straight into the grid.</p>
 			<span class="ai-tag">Uses Claude - about ₹3-8 a bill</span>
 		</a>
+		<a class="ai-card" href="<?php echo Url::to(['/ai/bill-names']); ?>">
+			<div class="ai-card-icon"><i class="fa fa-tags"></i></div>
+			<h3>Vendor item names</h3>
+			<p>What each vendor calls an item on its bills. Remembered when a GRN filled from a bill is saved with Update, so the vendor's next bill matches by itself. A wrong name can be removed here.</p>
+			<span class="ai-tag">No AI cost</span>
+		</a>
 		<a class="ai-card" href="<?php echo Url::to(['/ai/usage']); ?>">
 			<div class="ai-card-icon"><i class="fa fa-pie-chart"></i></div>
 			<h3>Usage and spend</h3>

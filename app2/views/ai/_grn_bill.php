@@ -26,13 +26,17 @@ $settings = [
 	'maxPhotos' => \app\components\ai\GrnPhotos::MAX,
 	'lastUrl' => Url::to(['/ai/bill-grn-last', 'poid' => (int) $poid]),
 	'csvUrl' => Url::to(['/ai/bill-csv']),
+	// Vendor item names: "it is this line", what Update remembers, and the page that lists them.
+	'nameUrl' => Url::to(['/ai/bill-name']),
+	'learnUrl' => Url::to(['/ai/bill-learn']),
+	'namesUrl' => Url::to(['/ai/bill-names']),
 	'csrfParam' => $request->csrfParam,
 	'csrfToken' => $request->getCsrfToken(),
 	'reason' => AiConfig::unavailableReason(),
 	'last' => ($last && (int) $poid > 0 && (int) $last['poid'] === (int) $poid)
 		? ['file' => (string) ($last['result']['file'] ?? ''), 'time' => date('H:i', (int) $last['time'])] : null,
 ];
-$this->registerCssFile('/v2/css/ai.css?v=20261216a');
+$this->registerCssFile('/v2/css/ai.css?v=20261222b');
 ?>
 <script>window.DASPOS_GRN_BILL = <?php echo Json::htmlEncode($settings); ?>;</script>
-<script src="/v2/js/grn-bill.js?v=20261216a"></script>
+<script src="/v2/js/grn-bill.js?v=20261222b"></script>
