@@ -60,7 +60,7 @@ a.ai-card:hover, a.ai-card:focus { text-decoration: none; border-color: #3c8dbc;
 .ai-flag.info { background: #eef2f7; color: #475467; }
 .ai-flag.ok { background: #e7f6ec; color: #1d6b37; }
 .ai-grn-pick { display: block; max-width: 230px; margin-top: 4px; font-size: 12px; height: 24px; padding: 1px 4px; border: 1px solid #c9d2dc; border-radius: 4px; background: #fff; color: #475467; }
-.ai-grn-confirm { margin-top: 4px; }
+.ai-grn-confirm, .ai-grn-new { margin-top: 4px; }
 .ai-bill-head { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px 20px; margin-bottom: 12px; }
 .ai-bill-head div span { display: block; font-size: 12px; color: #8a94a6; }
 .ai-alt { font-size: 12px; color: #5b6472; }

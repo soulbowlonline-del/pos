@@ -193,4 +193,35 @@ class GrnPhotos
         }
         return 1;
     }
+
+    /**
+     * Keeps a bill uploaded on the GRN screen ("Read a vendor bill") with the
+     * GRN, where the receiving app's photos are (tbl_purchase_bill_image), so
+     * it is listed, shown and removed like them. The same file twice is kept
+     * once. Never stands in the way of the reading: any failure - the table
+     * missing, the folder not writable, a GIF, which that table does not
+     * take - is logged and answered with null.
+     *
+     * @return string|null what to tell the storekeeper, or null when not kept
+     */
+    public static function keep($poid, $bytes, $userId)
+    {
+        try {
+            $file = \yii\web\UploadedFile::getInstanceByName('bill');
+            if ($file === null || PurchaseBillImage::problem($file) !== null) {
+                return null;
+            }
+            $hash = sha1($bytes);
+            foreach (PurchaseBillImage::forBill((int) $poid) as $have) {
+                $path = $have->getPath();
+                if (is_file($path) && filesize($path) === strlen($bytes) && sha1_file($path) === $hash) {
+                    return 'This file was already kept with this GRN.';
+                }
+            }
+            return PurchaseBillImage::store($file, (int) $poid, $userId) !== null ? 'The uploaded file is kept with this GRN.' : null;
+        } catch (\Throwable $e) {
+            \Yii::error('bill upload not kept: ' . $e->getMessage(), __METHOD__);
+            return null;
+        }
+    }
 }

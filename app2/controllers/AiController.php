@@ -179,13 +179,17 @@ class AiController extends BaseUiController
             $grn = GrnBillFill::grn($poid);
             list($mime, $bytes) = BillReader::validateUpload($_FILES['bill'] ?? []);
             $name = basename((string) ($_FILES['bill']['name'] ?? 'bill'));
+            // The bill itself is kept with the GRN, as the receiving app's
+            // photos are (api item/grnImage): before the reading, so that a
+            // reading that fails can be tried again with Parse image.
+            $kept = GrnPhotos::keep($poid, $bytes, Yii::$app->user->id);
             $this->releaseSession();
             $result = BillReader::read($mime, $bytes, $name, (int) $grn['vendor_id']);
             $result['file'] = $name;
             Yii::$app->session->open();
             Yii::$app->session['ai_bill_last'] = $result;
             Yii::$app->session['ai_bill_grn'] = ['poid' => $poid, 'time' => time(), 'result' => $result];
-            return ['ok' => true] + GrnBillFill::plan($result, $grn, GrnBillFill::rows($poid));
+            return ['ok' => true, 'kept' => $kept] + GrnBillFill::plan($result, $grn, GrnBillFill::rows($poid));
         } catch (AiException $e) {
             return ['ok' => false, 'error' => $e->getMessage()];
         }
@@ -227,7 +231,18 @@ class AiController extends BaseUiController
             return ['ok' => false, 'error' => 'No bill has been read for this GRN since you signed in. Read the bill again.'];
         }
         try {
-            return ['ok' => true] + GrnBillFill::plan($last['result'], GrnBillFill::grn((int) $poid), GrnBillFill::rows((int) $poid));
+            $grn = GrnBillFill::grn((int) $poid);
+            // The same reading, matched afresh: an item created or linked to
+            // the vendor since it was read is found now. No call to Claude.
+            try {
+                $result = BillReader::review($last['result']['bill'], (int) $grn['vendor_id']) + $last['result'];
+                Yii::$app->session['ai_bill_last'] = $result;
+                Yii::$app->session['ai_bill_grn'] = ['poid' => (int) $poid, 'time' => $last['time'], 'result' => $result];
+            } catch (\Throwable $e) {
+                Yii::warning('Bill could not be matched afresh: ' . $e->getMessage(), __METHOD__);
+                $result = $last['result'];
+            }
+            return ['ok' => true] + GrnBillFill::plan($result, $grn, GrnBillFill::rows((int) $poid));
         } catch (AiException $e) {
             return ['ok' => false, 'error' => $e->getMessage()];
         }

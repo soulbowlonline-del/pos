@@ -98,7 +98,7 @@
 		// The app may send a PDF of the bill in place of photos.
 		var word = $.grep(photos, function (p) { return p.pdf; }).length ? 'file' : 'photo';
 		$photos = $('<div class="ai-grn-photos">'
-			+ '<div class="ai-grn-photos-head"><b>' + photos.length + ' ' + word + (photos.length === 1 ? '' : 's') + ' from the app</b> '
+			+ '<div class="ai-grn-photos-head"><b>' + photos.length + ' ' + word + (photos.length === 1 ? '' : 's') + ' kept with this GRN</b> '
 			+ '<button type="button" class="btn btn-info ai-grn-parse"></button> '
 			+ '<span class="ai-grn-hint">' + (photos.length === 1 ? 'The grid below is filled from the ' + word + '.'
 				: 'The ticked ' + word + 's are read together as one bill. Untick any that is not a page of the bill.')
@@ -193,6 +193,12 @@
 		var applied = apply(data);
 		render(data, applied);
 		lastFill = {plan: data, stats: applied};
+		if (data.kept) {
+			$hint.text(data.kept);
+		}
+		// After an item is created or linked in another tab, the same reading
+		// can be matched again without reloading this page.
+		$again.html('<i class="fa fa-repeat"></i> Fill again' + (data.file ? ' from ' + esc(data.file) : '') + ' (no new reading)').show();
 	}
 	function failed(xhr, status) {
 		busy(false);
@@ -479,9 +485,10 @@
 
 			// The GRN's lines that the bill does not have (owner, 30 Sep
 			// 2026: "keep the items not in the bill on the top row and
-			// highlight the same and make them 0qty"). Marked and moved to
-			// the top of the grid; their App Qty set to 0 through its own
-			// change event - unless the lines read do not add up to the
+			// highlight the same and make them 0qty"). Marked in red where
+			// they stand - staff, 22 Dec 2026: the grid must keep the order
+			// the items were received in, before and after Update - and
+			// their App Qty set to 0 through its own change event - unless the lines read do not add up to the
 			// bill's total, when a line of the bill may have been missed and
 			// a received item would be zeroed for it.
 			var $absent = $();
@@ -499,12 +506,6 @@
 					lastId = r.detail_id;
 				}
 			});
-			if ($absent.length) {
-				var $first = $('.approve_input_qty').closest('tr').not($absent).first();
-				if ($first.length) {
-					$first.before($absent);
-				}
-			}
 		} finally {
 			if (typeof taxTable === 'function') {
 				window.checkTaxTable = taxTable;
@@ -598,6 +599,15 @@
 			+ group('Already filled from another bill line', $.grep(others, function (g) { return !free[g.detail_id]; }))
 			+ '</select>';
 	}
+	/** The item form's address with what the bill line says of the item, for the form to start from. */
+	function newItemUrl(plan, l) {
+		var from = $.extend({}, l.new_item || {});
+		if (plan.vendor_id) {
+			from.vendor_id = plan.vendor_id;
+		}
+		var query = $.param({bill: from});
+		return cfg.itemCreateUrl + (query ? (cfg.itemCreateUrl.indexOf('?') === -1 ? '?' : '&') + query : '');
+	}
 	function billCells(l) {
 		return '<td>' + l.n + (l.also && l.also.length ? ', ' + l.also.join(', ') : '') + '</td><td>' + esc(l.description) + '</td>'
 			+ '<td class="ai-nowrap">' + qty(l.qty) + ' ' + esc(l.unit) + (l.free_qty ? ' + ' + qty(l.free_qty) + ' free' : '') + '</td>'
@@ -635,7 +645,7 @@
 			+ (stats.cells ? ' - ' + stats.cells + ' value' + (stats.cells === 1 ? '' : 's') + ' changed, shown in blue (a changed MRP in yellow).'
 				: ' - the grid already held the bill\'s values, nothing was changed.')
 			+ (stats.notOnBill ? ' <b>' + stats.notOnBill + ' line' + (stats.notOnBill === 1 ? '' : 's') + ' of this GRN ' + (stats.notOnBill === 1 ? 'is' : 'are')
-				+ ' not on the bill</b>: at the top, in red' + (stats.zeroed ? ', set to 0.' : '.') : '')
+				+ ' not on the bill</b>: marked in red in the grid' + (stats.zeroed ? ', set to 0.' : '.') : '')
 			+ ' <b>Nothing is saved yet.</b> Check the grid against the bill, then press Update.</div>';
 
 		if (plan.retry) {
@@ -694,7 +704,8 @@
 
 		html += section('On the bill, not found in the item master',
 			'If the item is on this GRN under its DASPOS name, choose its line. If it is one of this vendor\'s items shown beside it, press This is the item. '
-			+ 'Either is saved as this vendor\'s name for it and the grid is filled again. Otherwise find or create the item, then add the line with Add Item as usual.',
+			+ 'Either is saved as this vendor\'s name for it and the grid is filled again. If DASPOS does not have the item, Create new item opens the item form in a new tab '
+			+ 'with the bill\'s name, MRP, rate, HSN code and this vendor filled in: correct the name, complete the form and save it, then come back and press Fill again.',
 			billHead + '<th>Closest of this vendor\'s items</th><th>It is a line of this GRN</th>',
 			$.map(plan.unmatched, function (l) {
 				return '<tr>' + billCells(l) + '<td>' + ($.map(l.alternatives, function (a, k) {
@@ -702,13 +713,16 @@
 						+ (a.mrp > 0 && l.mrp > 0 && Math.abs(a.mrp - l.mrp) < 0.005 ? ' — same MRP' : '')
 						+ (plan.names_kept ? ' <button type="button" class="btn btn-default btn-xs ai-grn-alt" data-n="' + l.n + '" data-k="' + k + '">This is the item</button>' : '')
 						+ '</div>';
-				}).join('') || '<span class="ai-alt">None of this vendor\'s items is close</span>') + '</td><td>' + pick(plan, l, 0) + '</td></tr>';
+				}).join('') || '<span class="ai-alt">None of this vendor\'s items is close</span>')
+					+ (cfg.itemCreateUrl ? '<div><a class="btn btn-default btn-xs ai-grn-new" href="' + esc(newItemUrl(plan, l)) + '" target="_blank" rel="noopener" '
+						+ 'title="Opens the item form in a new tab with the name, MRP, purchase price, HSN code and vendor from this bill line filled in. Check them, save, then come back and press Fill again"><i class="fa fa-plus"></i> Create new item</a></div>' : '')
+					+ '</td><td>' + pick(plan, l, 0) + '</td></tr>';
 			}), true);
 
 		html += section('On this GRN, not on the bill',
 			plan.bill.reading_adds_up
-				? 'Moved to the top of the grid and marked in red, with their App Qty set to 0. If one of them did arrive, type its quantity back in.'
-				: 'Moved to the top of the grid and marked in red. <b>Their App Qty was not set to 0</b>, because the lines read from the bill do not add up to its total, so a line may have been missed. Set it yourself for those that did not arrive.',
+				? 'Marked in red in the grid, where they stand, with their App Qty set to 0. Click a line here to go to it. If one of them did arrive, type its quantity back in.'
+				: 'Marked in red in the grid, where they stand. Click a line here to go to it. <b>Their App Qty was not set to 0</b>, because the lines read from the bill do not add up to its total, so a line may have been missed. Set it yourself for those that did not arrive.',
 			'<th>Item</th><th>Bar Code</th><th>Ordered</th><th>App Qty was</th>',
 			$.map(plan.untouched, function (r) {
 				return '<tr class="ai-grn-goto" data-id="' + r.detail_id + '"><td>' + esc(r.item) + '</td><td>' + esc(r.barcode) + '</td><td>'

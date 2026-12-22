@@ -1532,6 +1532,26 @@ curl_close($ch);
 			$model->min_qty = 10;
 			$model->max_qty = 50;
 			$model->reorder_qty = 10;
+			// "Create new item" on the GRN screen's bill panel (v2/js/grn-bill.js)
+			// opens this form with what the vendor's bill says of the item, to
+			// start from. Port only; a form opened without it is as before.
+			$from = Yii::$app->request->get('bill');
+			if (is_array($from) && !isset($_POST['Item'])) {
+				if (isset($from['title']) && is_string($from['title'])) {
+					$model->title = mb_substr(trim($from['title']), 0, 255);
+				}
+				foreach (['mrp', 'purchase_price'] as $money) {
+					if (isset($from[$money]) && is_numeric($from[$money]) && $from[$money] > 0) {
+						$model->$money = number_format((float) $from[$money], 2, '.', '');
+					}
+				}
+				if (isset($from['hsn_code']) && is_string($from['hsn_code']) && ctype_digit($from['hsn_code']) && strlen($from['hsn_code']) <= 10) {
+					$model->hsn_code = $from['hsn_code'];
+				}
+				if (isset($from['vendor_id']) && ctype_digit((string) $from['vendor_id'])) {
+					$model->vendor_id = [(int) $from['vendor_id']];
+				}
+			}
 		}
 		if (! ($model->checkPermission ( 'item/create' )))
 			throw new ForbiddenHttpException(Yii::t ( 'app', 'You are not allowed to access this page.' ) );

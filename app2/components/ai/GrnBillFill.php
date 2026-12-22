@@ -517,6 +517,17 @@ class GrnBillFill
                     return ['title' => (string) $a['title'], 'barcode' => (string) $a['barcode'], 'score' => (int) $a['score'],
                             'mrp' => isset($a['mrp']) ? (float) $a['mrp'] : null];
                 }, $l['alternatives']);
+                // For "Create new item": what the bill says of it, a piece,
+                // before GST where the bill's rates are known to include it.
+                $pack = (float) ($x['pack_size'] ?? 0) > 1 ? (float) $x['pack_size'] : 1.0;
+                $gst = (float) ($x['gst_percent'] ?? 0);
+                $rate = (float) ($x['rate'] ?? 0) / $pack / ($inclusive === true && $gst > 0 ? 1 + $gst / 100 : 1);
+                $entry['new_item'] = array_filter([
+                    'title' => trim((string) ($x['description'] ?? '')),
+                    'mrp' => (float) ($x['mrp'] ?? 0) > 0 ? round((float) $x['mrp'], 2) : null,
+                    'purchase_price' => $rate > 0 ? round($rate, 2) : null,
+                    'hsn_code' => preg_replace('/\D/', '', (string) ($x['hsn'] ?? '')),
+                ], function ($v) { return $v !== null && $v !== ''; });
                 $out['unmatched'][] = $entry;
             }
         }
