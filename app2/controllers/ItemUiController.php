@@ -1112,10 +1112,10 @@ curl_close($ch);
 		$term = Yii::$app->request->get( 'term' );
 		
 		$query = Item::find();
-		if ($user->role_id != 1) {
-			$query->andWhere('create_user_id =' . $user->id);
-		}
-		
+		// No "create_user_id = me" for non-admins: Yii 1 adds it and then
+		// assigns $criteria->condition, which discards it (see
+		// actionVendorList). With it, a non-admin was offered only the
+		// HSN codes of items they had created themselves.
 		$query->andWhere("hsn_code LIKE :hsn_code", [
 				':hsn_code' => trim ( (string)$term ) . '%' 
 		]);
@@ -1161,11 +1161,12 @@ curl_close($ch);
 		}
 		$query = Vendor::find();
         $query->orderBy(['id' => SORT_DESC]);
-		if ($user->role_id == 1) {
-			$query->andWhere(['not in', 'id', $exist]);
-		} else {
-			$query->andWhere('create_user_id =' . $user->id);
-		}
+		// No role condition, on purpose. Yii 1 adds "not in $exist" for an
+		// admin and "create_user_id = me" for everyone else, and then
+		// assigns $criteria->condition = "name LIKE :name", which throws
+		// both away: every user is offered every active vendor by name.
+		// Porting the two conditions as written left any user who is not
+		// an admin with an empty list (they created no vendor).
 		$query->andWhere("name LIKE :name", [
 				':name' => trim ( (string)$term ) . '%' 
 		]);
